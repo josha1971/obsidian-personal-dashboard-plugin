@@ -104,5 +104,7 @@ export class ItemView {
   async setState(_s: unknown, _r: unknown) {}
 }
 export class WorkspaceLeaf {}
+export class Component { load() {} unload() {} }
+export abstract class AbstractInputSuggest<T> { constructor(public app: any, _el: HTMLElement) {} close() {} setValue(_v: string) {} }
 export type ViewStateResult = unknown;
 export const MarkdownRenderer = { async render(_a: unknown, md: string, el: HTMLElement) { el.textContent = md; } };

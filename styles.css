@@ -276,3 +276,31 @@
 .pd-task-meta .pd-task-when { white-space: pre; margin-right: 0; }
 
 .pd-confirm-line { margin: 6px 0; }
+
+/* Queue page */
+.pd-queue { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 22px; align-items: start; }
+.pd-queue-nav { display: flex; flex-direction: column; gap: 2px; }
+.pd-queue-nav-btn { display: flex; align-items: center; gap: 8px; text-align: left; height: auto; padding: 8px 10px; border: none; box-shadow: none; background: transparent; border-radius: 8px; color: var(--text-muted); cursor: pointer; }
+.pd-queue-nav-btn:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
+.pd-queue-nav-btn.is-active { background: var(--background-modifier-hover); color: var(--text-normal); font-weight: var(--font-semibold); }
+.pd-queue-nav-btn.is-over { outline: 2px dashed var(--color-green); background: rgba(var(--color-green-rgb), 0.12); color: var(--text-normal); }
+.pd-queue-top { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.pd-queue-title { margin: 0; }
+.pd-queue-item { cursor: pointer; border-radius: 8px; padding-left: 6px; padding-right: 6px; }
+.pd-queue-item:hover { background: var(--background-modifier-hover); }
+.pd-queue-item.is-dragging { opacity: 0.4; }
+.pd-queue-setup { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 16px; border: 1px dashed var(--background-modifier-border); border-radius: 10px; margin: 10px 0; }
+
+/* Queue item pop-up */
+.pd-queue-fields { display: flex; gap: 16px; flex-wrap: wrap; }
+.pd-queue-body { width: 100%; min-height: 220px; }
+.pd-queue-preview { min-height: 220px; max-height: 50vh; overflow: auto; padding: 8px 12px; border: 1px solid var(--background-modifier-border); border-radius: 6px; }
+.pd-queue-preview img { max-width: 100%; }
+.pd-queue-tabs { margin: 2px 0 6px; }
+.pd-queue-info { display: flex; gap: 14px; flex-wrap: wrap; margin: 4px 0 2px; }
+
+@media (max-width: 700px) {
+  .pd-queue { grid-template-columns: 1fr; }
+  .pd-queue-nav { flex-direction: row; overflow-x: auto; }
+  .pd-queue-nav-btn { white-space: nowrap; }
+}

@@ -1,4 +1,4 @@
-import { App, PluginSettingTab, Setting, Notice } from "obsidian";
+import { AbstractInputSuggest, App, PluginSettingTab, Setting, Notice } from "obsidian";
 import type DashboardPlugin from "./main";
 import { DEFAULT_LOG_TYPES, LogType, parseLogTypes } from "./logs";
 
@@ -20,8 +20,8 @@ export interface DashboardSettings {
   decisionCategory: string;
   letterCategory: string;
   writeCategory: string;
-  /** Todos added from the Todos tab on Home are written into this note. */
-  todoNotePath: string;
+  /** Where every Queue item (one note each) lives. Empty until the user picks one. */
+  queueFolder: string;
   /** The Wishlist tab reads and writes only this note. Its todos are kept out of Tasks and the Todos tab. */
   wishlistNotePath: string;
   /** Notes made from Home are filed here, and Home lists them (plus notes with an empty category) for review. */
@@ -44,7 +44,7 @@ export interface DashboardSettings {
   /** Sections the user folded shut (by id), so they stay shut. */
   collapsedSections: string[];
   /** Which list the Home box shows. */
-  homeTab?: "recent" | "clipboard" | "todos" | "wishlist";
+  homeTab?: "recent" | "clipboard" | "queue" | "wishlist";
   /** The Library's last layout, category and grouping, so it opens the way you left it. */
   libraryState?: { category: string; groupKey: string; dateKey: string; layout: "list" | "board" | "calendar" };
   /** One-time changes already applied to saved settings. */
@@ -64,7 +64,7 @@ export const DEFAULT_SETTINGS: DashboardSettings = {
   letterCategory: "Letters",
   writeCategory: "Writing",
   clipboardCategory: "Clipboard",
-  todoNotePath: "00. PRIMARY FOLDER/On The Fly Todo List.md",
+  queueFolder: "",
   wishlistNotePath: "00. PRIMARY FOLDER/Wishlist.md",
   newNoteCategories: ["Work", "Journal", "Clipboard"],
   quickThoughtFolder: "Quick Thoughts",
@@ -83,9 +83,28 @@ export const HOME_SECTIONS: [string, string][] = [
   ["favorites", "Favorites"],
   ["clipboard", "Review Clipboard tab"],
   ["recentLogs", "Recently modified tab"],
-  ["todos", "Todos tab"],
+  ["queue", "Queue Inbox tab"],
   ["wishlist", "Wishlist tab"],
 ];
+
+/** Type-ahead for folder paths. */
+class FolderSuggest extends AbstractInputSuggest<string> {
+  constructor(app: App, private input: HTMLInputElement, private onPick: (path: string) => void) {
+    super(app, input);
+  }
+  getSuggestions(query: string): string[] {
+    const q = query.toLowerCase();
+    return this.app.vault.getAllFolders(false).map((f) => f.path).filter((p) => p.toLowerCase().includes(q)).sort().slice(0, 50);
+  }
+  renderSuggestion(path: string, el: HTMLElement): void {
+    el.setText(path);
+  }
+  selectSuggestion(path: string): void {
+    this.input.value = path;
+    this.onPick(path);
+    this.close();
+  }
+}
 
 export class DashboardSettingTab extends PluginSettingTab {
   constructor(app: App, private plugin: DashboardPlugin) {
@@ -99,6 +118,15 @@ export class DashboardSettingTab extends PluginSettingTab {
     const save = async () => {
       await this.plugin.saveSettings();
     };
+
+    new Setting(containerEl).setName("Queue").setHeading();
+    new Setting(containerEl)
+      .setName("Queue folder")
+      .setDesc("Required to use the Queue. Every Queue item is its own note in this folder, with created, modified, status, effort and completed properties. The folder is created for you if it doesn't exist yet.")
+      .addText((t) => {
+        t.setPlaceholder("Pick a folder").setValue(s.queueFolder).onChange(async (v) => { s.queueFolder = v.trim().replace(/^\/+|\/+$/g, ""); await save(); });
+        new FolderSuggest(this.app, t.inputEl, async (path) => { s.queueFolder = path; await save(); });
+      });
 
     new Setting(containerEl).setName("Capture").setHeading();
     new Setting(containerEl)
@@ -147,12 +175,8 @@ export class DashboardSettingTab extends PluginSettingTab {
       .setDesc("Comma separated. These are the buttons on the New note box. The Clipboard category is always included and is the one chosen to start with.")
       .addText((t) => t.setValue(s.newNoteCategories.join(", ")).onChange(async (v) => { s.newNoteCategories = v.split(",").map((x) => x.trim()).filter(Boolean); await save(); }));
     new Setting(containerEl)
-      .setName("On-the-fly todo note")
-      .setDesc("Todos you add from the Todos tab on Home are written into this note, at the bottom. It is created if it does not exist.")
-      .addText((t) => t.setValue(s.todoNotePath).onChange(async (v) => { s.todoNotePath = v.trim() || DEFAULT_SETTINGS.todoNotePath; await save(); }));
-    new Setting(containerEl)
       .setName("Wishlist note")
-      .setDesc("The Wishlist tab on Home reads and writes only this note. Todos in it are left out of the Tasks page, the Todos tab and Mark all done.")
+      .setDesc("The Wishlist tab on Home reads and writes only this note. Its checkboxes are left out of the old checkbox Tasks page and Mark all done.")
       .addText((t) => t.setValue(s.wishlistNotePath).onChange(async (v) => { s.wishlistNotePath = v.trim() || DEFAULT_SETTINGS.wishlistNotePath; await save(); }));
     new Setting(containerEl)
       .setName("Quick Thoughts folder")

@@ -4,6 +4,7 @@ import type { LogType } from "./logs";
 import { TaskInfo, parseTaskLine } from "./tasks";
 import { isoDate, parseISODate } from "./dates";
 import { insertCaptureLine } from "./parser";
+import { QueueBits, dateMs, inFolder, normalizeStatus, parseEffort } from "./queue";
 import { isFlagged } from "./favorites";
 
 type Frontmatter = Record<string, unknown>;
@@ -31,6 +32,29 @@ export interface FavoriteItem {
   file: TFile;
   /** The note's first category, e.g. "Books". */
   category?: string;
+}
+
+export interface QueueItem extends QueueBits {
+  file: TFile;
+}
+
+/** Every note in the Queue folder, read from its properties. */
+export function collectQueue(app: App, folder: string): QueueItem[] {
+  const out: QueueItem[] = [];
+  for (const file of app.vault.getMarkdownFiles()) {
+    if (!inFolder(file.path, folder)) continue;
+    const fm = frontmatterOf(app, file);
+    out.push({
+      file,
+      title: file.basename,
+      status: normalizeStatus(fm?.["status"]),
+      effort: parseEffort(fm?.["effort"]),
+      created: dateMs(fm?.["created"]) ?? file.stat.ctime,
+      modified: dateMs(fm?.["modified"]) ?? file.stat.mtime,
+      completed: dateMs(fm?.["completed"]),
+    });
+  }
+  return out;
 }
 
 export interface InboxItem {

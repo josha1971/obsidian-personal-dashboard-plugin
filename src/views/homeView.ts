@@ -3,13 +3,15 @@ import type DashboardPlugin from "../main";
 import { DashView } from "./base";
 import { VIEW_HOME } from "../constants";
 import { friendlyDate, isoDate, isoWeek, startOfDay, timeAgo } from "../dates";
-import { TaskItem, readInbox, taskCreatedKey } from "../store";
+import { QueueItem, TaskItem, readInbox, taskCreatedKey } from "../store";
+import { sortQueue } from "../queue";
+import { renderQueueRow, renderQueueSetup } from "./queueView";
 import { NewNoteDraft, chip, iconButton, renderCaptureBox, renderNewNoteBox, renderTaskRow, sectionCard, starButton } from "../ui";
 import { letterExcerpt } from "./lookbackView";
 
 export class HomeView extends DashView {
   private draft: NewNoteDraft = { title: "", text: "", category: "" };
-  private todoDraft = "";
+  private queueDraft = "";
   private wishDraft = "";
   private refocusTodo = false;
 
@@ -26,8 +28,7 @@ export class HomeView extends DashView {
 
   protected async render(isCurrent: () => boolean): Promise<void> {
     const s = this.plugin.settings;
-    const none = Promise.resolve([] as TaskItem[]);
-    const [inbox, tasks, wishes] = await Promise.all([readInbox(this.app, s), this.shown("todos") ? this.plugin.getTasks() : none, this.shown("wishlist") ? this.plugin.getWishlistTasks() : none]);
+    const [inbox, wishes] = await Promise.all([readInbox(this.app, s), this.shown("wishlist") ? this.plugin.getWishlistTasks() : Promise.resolve([] as TaskItem[])]);
     const today = startOfDay(new Date());
     const todayIso = isoDate(today);
 
@@ -51,7 +52,7 @@ export class HomeView extends DashView {
     iconButton(bar, "message-square-plus", "Add Quick Thought", () => this.plugin.openQuickThoughtModal());
     iconButton(bar, "plus", "Log", () => this.plugin.openLogModal(), "mod-cta");
     iconButton(bar, "inbox", "Open Inbox", () => void this.plugin.openInbox());
-    iconButton(bar, "check-square", "Tasks", () => void this.plugin.navigate(this.leaf, "tasks"));
+    iconButton(bar, "list-todo", "Queue", () => void this.plugin.navigate(this.leaf, "queue"));
     iconButton(bar, "book-open", "Logs", () => void this.plugin.navigate(this.leaf, "logs"));
     iconButton(bar, "history", "Look Back", () => void this.plugin.navigate(this.leaf, "lookback"));
 
@@ -76,7 +77,7 @@ export class HomeView extends DashView {
     const top = el.createDiv({ cls: "pd-toprow" });
     const nn = sectionCard(top, "New note", "opens in a new tab", "pd-newnote").body;
     renderNewNoteBox(nn, this.plugin, this.draft);
-    if (!this.renderLists(top, today, tasks, wishes)) top.addClass("is-single");
+    if (!this.renderLists(top, today, wishes)) top.addClass("is-single");
   }
 
   /**
@@ -84,21 +85,19 @@ export class HomeView extends DashView {
    * category. Clicking the title bar folds the box; the tabs do not. Returns false when both
    * lists are switched off.
    */
-  private renderLists(parent: HTMLElement, today: Date, tasks: TaskItem[], wishes: TaskItem[]): boolean {
+  private renderLists(parent: HTMLElement, today: Date, wishes: TaskItem[]): boolean {
     const s = this.plugin.settings;
-    type Tab = "recent" | "clipboard" | "todos" | "wishlist";
+    type Tab = "recent" | "clipboard" | "queue" | "wishlist";
     const tabs: { id: Tab; label: string; count?: number }[] = [];
     const clip = this.shown("clipboard") ? this.plugin.getClipboard() : [];
-    // Open todos, oldest first.
-    const oldestFirst = (list: TaskItem[]) =>
-      list
-        .filter((t) => t.info.state === "open")
-        .sort((a, b) => taskCreatedKey(a).localeCompare(taskCreatedKey(b)) || a.file.path.localeCompare(b.file.path) || a.line - b.line);
-    const todos = oldestFirst(tasks);
-    const wishlist = oldestFirst(wishes);
+    const inbox = this.shown("queue") ? this.plugin.getQueue().filter((i) => i.status === "Inbox") : [];
+    // Wishlist: open checkboxes, oldest first.
+    const wishlist = wishes
+      .filter((t) => t.info.state === "open")
+      .sort((a, b) => taskCreatedKey(a).localeCompare(taskCreatedKey(b)) || a.file.path.localeCompare(b.file.path) || a.line - b.line);
     if (this.shown("recentLogs")) tabs.push({ id: "recent", label: "Recently modified" });
     if (this.shown("clipboard")) tabs.push({ id: "clipboard", label: "Review Clipboard", count: clip.length });
-    if (this.shown("todos")) tabs.push({ id: "todos", label: "Todos", count: todos.length });
+    if (this.shown("queue")) tabs.push({ id: "queue", label: "Queue Inbox", count: inbox.length });
     if (this.shown("wishlist")) tabs.push({ id: "wishlist", label: "Wishlist", count: wishlist.length });
     if (!tabs.length) return false;
 
@@ -116,13 +115,13 @@ export class HomeView extends DashView {
       list.empty();
       if (active === "recent") this.fillRecent(list);
       else if (active === "clipboard") this.fillClipboard(list, clip, today);
-      else if (active === "todos") this.fillTodos(extra, list, todos, today, "todos");
-      else this.fillTodos(extra, list, wishlist, today, "wishlist");
+      else if (active === "queue") this.fillQueueInbox(extra, list, inbox);
+      else this.fillWishlist(extra, list, wishlist, today);
     };
     const tips: Record<Tab, string> = {
       recent: "The last 10 files you edited",
       clipboard: `Notes filed under ${s.clipboardCategory}, plus notes with an empty category, newest first`,
-      todos: "Every open checkbox in your vault except the Wishlist, oldest first. Add new ones here.",
+      queue: "The 10 newest items in your Queue Inbox. Add new ones here.",
       wishlist: `Only the todos in ${s.wishlistNotePath}, oldest first. Add new ones here.`,
     };
     for (const t of tabs) {
@@ -138,31 +137,63 @@ export class HomeView extends DashView {
     return true;
   }
 
-  /** A todo tab: a quick-add field, then the open todos, oldest first. Todos and Wishlist share this. */
-  private fillTodos(extra: HTMLElement, list: HTMLElement, todos: TaskItem[], today: Date, kind: "todos" | "wishlist"): void {
-    const s = this.plugin.settings;
-    const notePath = kind === "wishlist" ? s.wishlistNotePath : s.todoNotePath;
+  /** Queue Inbox tab: add to the Inbox, then the 10 most recent Inbox items. */
+  private fillQueueInbox(extra: HTMLElement, list: HTMLElement, inbox: QueueItem[]): void {
+    if (!this.plugin.queueFolder()) {
+      renderQueueSetup(list, this.plugin);
+      return;
+    }
     const row = extra.createDiv({ cls: "pd-todo-add" });
-    const input = row.createEl("input", { type: "text", cls: "pd-input", attr: { placeholder: kind === "wishlist" ? "Add to wishlist" : "Add a todo" } });
-    input.value = kind === "wishlist" ? this.wishDraft : this.todoDraft;
-    setTooltip(input, `Adds an open todo to the bottom of ${notePath} (Enter)`, { delay: 500 });
+    const input = row.createEl("input", { type: "text", cls: "pd-input", attr: { placeholder: "Add to Queue Inbox" } });
+    input.value = this.queueDraft;
+    setTooltip(input, "Adds a new item with the status Inbox (Enter)", { delay: 500 });
     const add = row.createEl("button", { text: "Add", cls: "pd-btn mod-cta" });
-    const setDraft = (v: string) => { if (kind === "wishlist") this.wishDraft = v; else this.todoDraft = v; };
     const submit = async () => {
       const text = input.value;
       if (!text.trim()) return;
-      setDraft("");
+      this.queueDraft = "";
+      this.refocusTodo = true;
+      if (await this.plugin.createQueueItem(text, "Inbox")) input.value = "";
+      else { this.queueDraft = text; this.refocusTodo = false; }
+    };
+    input.addEventListener("input", () => { this.queueDraft = input.value; });
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); void submit(); } });
+    add.addEventListener("click", () => void submit());
+    if (this.refocusTodo) { this.refocusTodo = false; window.setTimeout(() => input.focus(), 30); }
+
+    const recent = sortQueue(inbox, "Inbox").slice(0, 10);
+    if (!recent.length) {
+      list.createDiv({ cls: "pd-empty", text: "Your Queue Inbox is empty. Add something above." });
+      return;
+    }
+    for (const it of recent) renderQueueRow(list, it, this.plugin);
+    const more = list.createEl("button", { text: inbox.length > recent.length ? `Showing ${recent.length} of ${inbox.length}. Open the Queue` : "Open the Queue", cls: "pd-link" });
+    more.addEventListener("click", () => void this.plugin.navigate(this.leaf, "queue"));
+  }
+
+  /** Wishlist tab: a quick-add field, then the open todos in Wishlist.md, oldest first. */
+  private fillWishlist(extra: HTMLElement, list: HTMLElement, todos: TaskItem[], today: Date): void {
+    const notePath = this.plugin.settings.wishlistNotePath;
+    const row = extra.createDiv({ cls: "pd-todo-add" });
+    const input = row.createEl("input", { type: "text", cls: "pd-input", attr: { placeholder: "Add to wishlist" } });
+    input.value = this.wishDraft;
+    setTooltip(input, `Adds an open todo to the bottom of ${notePath} (Enter)`, { delay: 500 });
+    const add = row.createEl("button", { text: "Add", cls: "pd-btn mod-cta" });
+    const submit = async () => {
+      const text = input.value;
+      if (!text.trim()) return;
+      this.wishDraft = "";
       this.refocusTodo = true;
       if (await this.plugin.addTodo(text, notePath)) input.value = "";
-      else { setDraft(text); this.refocusTodo = false; }
+      else { this.wishDraft = text; this.refocusTodo = false; }
     };
-    input.addEventListener("input", () => setDraft(input.value));
+    input.addEventListener("input", () => { this.wishDraft = input.value; });
     input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); void submit(); } });
     add.addEventListener("click", () => void submit());
     if (this.refocusTodo) { this.refocusTodo = false; window.setTimeout(() => input.focus(), 30); }
 
     if (!todos.length) {
-      list.createDiv({ cls: "pd-empty", text: kind === "wishlist" ? "Nothing on the wishlist. Add something above." : "No open todos. Add one above." });
+      list.createDiv({ cls: "pd-empty", text: "Nothing on the wishlist. Add something above." });
       return;
     }
     for (const t of todos) renderTaskRow(list, t, this.plugin, today, true);

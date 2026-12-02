@@ -300,3 +300,68 @@ describe("new note category buttons", () => {
     expect(categoryChoices(["Work", "work", " Journal "], "Inbox")).toEqual(["Work", "Journal", "Inbox"]);
   });
 });
+
+import { STATUSES, applyStatus, bodyOf, buildQueueNote, hashText, inFolder, normalizeStatus, parseEffort, replaceBody, sortQueue, withoutModified, dateMs } from "../src/queue";
+describe("queue", () => {
+  const now = new Date(2026, 11, 2, 14, 30, 0);
+  it("has the six statuses in order and reads them forgivingly", () => {
+    expect(STATUSES).toEqual(["Inbox", "Today", "Upcoming", "Someday", "Anyday", "Completed"]);
+    expect(normalizeStatus("today")).toBe("Today");
+    expect(normalizeStatus(" COMPLETED ")).toBe("Completed");
+    expect(normalizeStatus(undefined)).toBe("Inbox");
+    expect(normalizeStatus("whatever")).toBe("Inbox");
+  });
+  it("reads effort as 1 to 5 only", () => {
+    expect([parseEffort(3), parseEffort("5"), parseEffort(0), parseEffort(6), parseEffort(2.5), parseEffort(null), parseEffort("x")]).toEqual([3, 5, undefined, undefined, undefined, undefined, undefined]);
+  });
+  it("reads dates", () => {
+    expect(dateMs("2026-12-02T14:30:00")).toBe(new Date(2026, 11, 2, 14, 30).getTime());
+    expect(dateMs("")).toBeUndefined();
+    expect(dateMs("nope")).toBeUndefined();
+  });
+  it("builds a note with the five properties and the body", () => {
+    const n = buildQueueNote({ title: "Call: the dentist?", status: "Inbox", body: "Ask about the crown." }, now);
+    expect(n.filename).toBe("Call the dentist.md");
+    expect(n.content).toBe("---\ncreated: 2026-12-02T14:30:00\nmodified: 2026-12-02T14:30:00\nstatus: Inbox\neffort:\ncompleted:\n---\nAsk about the crown.\n");
+    const done = buildQueueNote({ title: "x", status: "Completed", effort: 3 }, now).content;
+    expect(done).toContain("effort: 3");
+    expect(done).toContain("completed: 2026-12-02T14:30:00");
+    expect(buildQueueNote({ title: "///", status: "Inbox" }, now).filename).toBe("Untitled.md");
+  });
+  it("sets and clears the completed date with the status", () => {
+    const fm: Record<string, unknown> = { status: "Inbox", completed: null, modified: "old" };
+    applyStatus(fm, "Completed", now);
+    expect(fm).toMatchObject({ status: "Completed", completed: "2026-12-02T14:30:00", modified: "2026-12-02T14:30:00" });
+    const later = new Date(2026, 11, 3, 9, 0, 0);
+    applyStatus(fm, "Completed", later); // already completed: keeps its date
+    expect(fm["completed"]).toBe("2026-12-02T14:30:00");
+    applyStatus(fm, "Today", later);
+    expect(fm).toMatchObject({ status: "Today", completed: null, modified: "2026-12-03T09:00:00" });
+  });
+  it("sorts newest first, and the Completed list by when it was completed", () => {
+    const mk = (title: string, created: number, completed?: number) => ({ title, status: "Inbox" as const, created, modified: created, completed });
+    const items = [mk("old", 1, 30), mk("new", 5, 10), mk("mid", 3, 20)];
+    expect(sortQueue(items, "Inbox").map((i) => i.title)).toEqual(["new", "mid", "old"]);
+    expect(sortQueue(items, "Completed").map((i) => i.title)).toEqual(["old", "mid", "new"]);
+  });
+  it("replaces the body and keeps the frontmatter byte for byte", () => {
+    const data = "---\ncreated: x\nstatus: Inbox\n---\nold body\n![[Pasted image 1.png]]\n";
+    expect(bodyOf(data)).toBe("old body\n![[Pasted image 1.png]]\n");
+    expect(replaceBody(data, "new body\n\n")).toBe("---\ncreated: x\nstatus: Inbox\n---\nnew body\n");
+    expect(replaceBody(data, "")).toBe("---\ncreated: x\nstatus: Inbox\n---\n");
+    expect(replaceBody("no frontmatter", "hi")).toBe("hi\n");
+  });
+  it("tells a real edit from the plugin stamping the modified date", () => {
+    const a = "---\ncreated: x\nmodified: 1\nstatus: Inbox\n---\nbody\n";
+    const b = "---\ncreated: x\nmodified: 2\nstatus: Inbox\n---\nbody\n";
+    expect(hashText(withoutModified(a))).toBe(hashText(withoutModified(b)));
+    expect(hashText(withoutModified(a))).not.toBe(hashText(withoutModified(a.replace("body", "body!"))));
+    expect(hashText(withoutModified(a))).not.toBe(hashText(withoutModified(a.replace("Inbox", "Today"))));
+  });
+  it("knows what is inside the Queue folder", () => {
+    expect(inFolder("Queue/a.md", "Queue")).toBe(true);
+    expect(inFolder("Queue/sub/a.md", "Queue/")).toBe(true);
+    expect(inFolder("Queue2/a.md", "Queue")).toBe(false);
+    expect(inFolder("a.md", "")).toBe(false);
+  });
+});

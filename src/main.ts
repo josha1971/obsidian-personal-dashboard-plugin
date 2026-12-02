@@ -1,6 +1,6 @@
 import { Notice, Plugin, TAbstractFile, TFile, WorkspaceLeaf, debounce, normalizePath } from "obsidian";
 import { DEFAULT_SETTINGS, DashboardSettings, DashboardSettingTab } from "./settings";
-import { NAV, PAGE_TYPES, PageId, VIEW_CHOOSE, VIEW_GARDEN, VIEW_HOME, VIEW_LIBRARY, VIEW_LOGS, VIEW_LOOKBACK, VIEW_OVERVIEW, VIEW_REVIEW, VIEW_SEARCH, VIEW_TASKS, VIEW_WRITE } from "./constants";
+import { NAV, PAGE_TYPES, PageId, VIEW_CHOOSE, VIEW_QUEUE, VIEW_GARDEN, VIEW_HOME, VIEW_LIBRARY, VIEW_LOGS, VIEW_LOOKBACK, VIEW_OVERVIEW, VIEW_REVIEW, VIEW_SEARCH, VIEW_TASKS, VIEW_WRITE } from "./constants";
 import { HomeView } from "./views/homeView";
 import { WriteView } from "./views/writeView";
 import { SearchView } from "./views/searchView";
@@ -11,9 +11,11 @@ import { ChooseView } from "./views/chooseView";
 import { LibraryView, LibraryState } from "./views/libraryView";
 import { OverviewView } from "./views/overviewView";
 import { TasksView } from "./views/tasksView";
+import { QueueView } from "./views/queueView";
+import { QueueItemModal } from "./queueModal";
 import { LogsView } from "./views/logsView";
 import { CaptureModal, LogModal, QuickThoughtModal } from "./modals";
-import { CatNote, FavoriteItem, LogEntry, TaskItem, appendLine, appendToPath, collectFavorites, collectLogs, isExcluded, linkTarget, noteDate, notesInCategory, collectTasks, createUniqueNote, inboxFile, removeLine } from "./store";
+import { CatNote, FavoriteItem, LogEntry, QueueItem, TaskItem, collectQueue, appendLine, appendToPath, collectFavorites, collectLogs, isExcluded, linkTarget, noteDate, notesInCategory, collectTasks, createUniqueNote, inboxFile, removeLine } from "./store";
 import { toggleLine } from "./tasks";
 import { buildQuickNote, buildQuickThought } from "./notes";
 import { LogType } from "./logs";
@@ -21,7 +23,9 @@ import { undoNotice } from "./ui";
 import { isFlagged } from "./favorites";
 import { DecisionModal, LetterModal, LookBackModal } from "./lookbackModals";
 import { Outcome, lookBackSection } from "./lookback";
-import { isoDate } from "./dates";
+import { isoDate, isoDateTime } from "./dates";
+import { Status, applyStatus, bodyOf, buildQueueNote, dateMs, hashText, inFolder, normalizeStatus, parseEffort, replaceBody, withoutModified } from "./queue";
+import { safeFileName } from "./logs";
 import { DayItem, onThisDay } from "./onthisday";
 import { GardenCandidate, pickGarden } from "./garden";
 
@@ -40,6 +44,7 @@ export default class DashboardPlugin extends Plugin {
     this.registerView(VIEW_HOME, (leaf) => new HomeView(leaf, this));
     this.registerView(VIEW_TASKS, (leaf) => new TasksView(leaf, this));
     this.registerView(VIEW_LOGS, (leaf) => new LogsView(leaf, this));
+    this.registerView(VIEW_QUEUE, (leaf) => new QueueView(leaf, this));
     this.registerView(VIEW_WRITE, (leaf) => new WriteView(leaf, this));
     this.registerView(VIEW_SEARCH, (leaf) => new SearchView(leaf, this));
     this.registerView(VIEW_REVIEW, (leaf) => new ReviewView(leaf, this));
@@ -126,10 +131,28 @@ export default class DashboardPlugin extends Plugin {
     this.registerEvent(this.app.vault.on("delete", onFile));
     this.registerEvent(this.app.vault.on("rename", onFile));
     this.registerEvent(this.app.vault.on("create", onFile));
+
+    // Keep each Queue item's "modified" and "completed" properties honest.
+    this.registerEvent(this.app.vault.on("modify", (f) => { if (f instanceof TFile) this.onQueueModify(f); }));
+    this.registerEvent(
+      this.app.vault.on("create", (f) => {
+        if (f instanceof TFile && this.isQueueNote(f)) window.setTimeout(() => void this.rememberQueueNote(f), 1500);
+      }),
+    );
+    this.registerEvent(
+      this.app.vault.on("rename", (f, oldPath) => {
+        const h = this.queueHashes.get(oldPath);
+        if (h !== undefined) { this.queueHashes.delete(oldPath); this.queueHashes.set(f.path, h); }
+      }),
+    );
+    this.registerEvent(this.app.vault.on("delete", (f) => { this.queueHashes.delete(f.path); }));
+    this.app.workspace.onLayoutReady(() => void this.rememberAllQueue());
   }
 
   onunload(): void {
     this.listeners.clear();
+    for (const t of this.queueTimers.values()) window.clearTimeout(t);
+    this.queueTimers.clear();
   }
 
   async loadSettings(): Promise<void> {
@@ -156,7 +179,7 @@ export default class DashboardPlugin extends Plugin {
   }
 
   /** Remembers which Home list was last shown. Does not refresh anything. */
-  setHomeTab(tab: "recent" | "clipboard" | "todos" | "wishlist"): void {
+  setHomeTab(tab: "recent" | "clipboard" | "queue" | "wishlist"): void {
     this.settings.homeTab = tab;
     void this.saveData(this.settings);
   }
@@ -475,8 +498,184 @@ export default class DashboardPlugin extends Plugin {
     }
   }
 
-  /** Adds an open todo to a note (at the bottom), dated today. Defaults to the on-the-fly todo note. Returns true if it was added. */
-  async addTodo(input: string, notePath: string = this.settings.todoNotePath): Promise<boolean> {
+  // ---- Queue: one note per item ---------------------------------------------
+
+  private queueHashes = new Map<string, number>();
+  private queueTimers = new Map<string, number>();
+  /** How long after the last edit before "modified" is stamped, so typing does not rewrite the note again and again. */
+  queueSettleMs = 6000;
+
+  /** The Queue folder, or null until one is chosen in settings. */
+  queueFolder(): string | null {
+    const f = normalizePath(this.settings.queueFolder.trim());
+    return f && f !== "/" ? f : null;
+  }
+
+  isQueueNote(file: TFile): boolean {
+    const f = this.queueFolder();
+    return !!f && file.extension === "md" && inFolder(file.path, f);
+  }
+
+  getQueue(): QueueItem[] {
+    const f = this.queueFolder();
+    return f ? collectQueue(this.app, f) : [];
+  }
+
+  openQueueItem(file: TFile): void {
+    new QueueItemModal(this.app, this, file).open();
+  }
+
+  /** Opens the plugin's settings page, if Obsidian lets us. */
+  openPluginSettings(): void {
+    const setting = (this.app as unknown as { setting?: { open(): void; openTabById(id: string): void } }).setting;
+    try {
+      setting?.open();
+      setting?.openTabById(this.manifest.id);
+    } catch {
+      new Notice("Open Settings, then Personal Dashboard, to choose the Queue folder.");
+    }
+  }
+
+  /** Adds a new item (a new note) to the Queue with the given status. */
+  async createQueueItem(title: string, status: Status, body = ""): Promise<TFile | null> {
+    const folder = this.queueFolder();
+    if (!folder) {
+      new Notice("Choose a Queue folder in the plugin settings first.");
+      return null;
+    }
+    if (!title.trim()) return null;
+    try {
+      const n = buildQueueNote({ title: title.trim().replace(/\s+/g, " "), status, body }, new Date());
+      const file = await createUniqueNote(this.app, folder, n.filename, n.content);
+      await this.rememberQueueNote(file);
+      await this.waitForProperties(file);
+      undoNotice(`Added "${file.basename}" to ${status}.`, async () => { await this.app.fileManager.trashFile(file); });
+      return file;
+    } catch (e) {
+      new Notice(`Could not add the item: ${(e as Error).message}`);
+      return null;
+    }
+  }
+
+  /** Waits (briefly) until Obsidian has read a new note's properties, so the lists show it under the right status straight away. */
+  private waitForProperties(file: TFile, ms = 1500): Promise<void> {
+    const ready = () => this.app.metadataCache.getFileCache(file)?.frontmatter?.["status"] !== undefined;
+    if (ready()) return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = () => { window.clearTimeout(timer); this.app.metadataCache.offref(ref); resolve(); };
+      const ref = this.app.metadataCache.on("changed", (f) => { if (f.path === file.path) done(); });
+      const timer = window.setTimeout(done, ms);
+    });
+  }
+
+  /** Moves an item to another status. Sets the completed date when it goes to Completed and clears it when it leaves. Undo puts it back. */
+  async setQueueStatus(file: TFile, status: Status): Promise<void> {
+    let before: Record<string, unknown> = {};
+    let same = false;
+    await this.app.fileManager.processFrontMatter(file, (fm) => {
+      if (normalizeStatus(fm["status"]) === status && fm["status"] !== undefined) { same = true; return; }
+      before = { status: fm["status"], completed: fm["completed"], modified: fm["modified"] };
+      applyStatus(fm, status, new Date());
+    });
+    if (same) return;
+    await this.rememberQueueNote(file);
+    undoNotice(`Moved "${file.basename}" to ${status}.`, async () => {
+      await this.app.fileManager.processFrontMatter(file, (fm) => {
+        for (const [k, v] of Object.entries(before)) { if (v === undefined) delete fm[k]; else fm[k] = v; }
+      });
+      await this.rememberQueueNote(file);
+    });
+  }
+
+  /**
+   * Saves the edit popup: renames the note if the title changed, replaces its body (the note body
+   * is the item's body), and updates status and effort. Nothing is written when nothing changed.
+   */
+  async saveQueueItem(file: TFile, edits: { title: string; body: string; status: Status; effort?: number }): Promise<void> {
+    const now = new Date();
+    let changed = false;
+
+    const wanted = safeFileName(edits.title) || "Untitled";
+    if (wanted !== file.basename) {
+      const dir = file.parent && !file.parent.isRoot() ? file.parent.path + "/" : "";
+      let path = normalizePath(`${dir}${wanted}.md`);
+      for (let n = 2; this.app.vault.getAbstractFileByPath(path) && path !== file.path; n++) path = normalizePath(`${dir}${wanted} ${n}.md`);
+      if (path !== file.path) {
+        await this.app.fileManager.renameFile(file, path);
+        changed = true;
+      }
+    }
+
+    const data = await this.app.vault.read(file);
+    if (bodyOf(data).replace(/\s+$/, "") !== edits.body.replace(/\s+$/, "")) {
+      await this.app.vault.process(file, (d) => replaceBody(d, edits.body));
+      changed = true;
+    }
+
+    const cache = this.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+    const statusChanged = normalizeStatus(cache?.["status"]) !== edits.status || cache?.["status"] === undefined;
+    const effortChanged = parseEffort(cache?.["effort"]) !== edits.effort;
+    if (statusChanged || effortChanged || changed) {
+      await this.app.fileManager.processFrontMatter(file, (fm) => {
+        if (statusChanged) applyStatus(fm, edits.status, now);
+        else fm["modified"] = isoDateTime(now);
+        fm["effort"] = edits.effort ?? null;
+      });
+    }
+    await this.rememberQueueNote(file);
+  }
+
+  /** Remembers what a Queue note looked like (ignoring "modified"), so a later change can be called a real edit. */
+  async rememberQueueNote(file: TFile): Promise<void> {
+    if (!this.isQueueNote(file)) return;
+    try {
+      this.queueHashes.set(file.path, hashText(withoutModified(await this.app.vault.read(file))));
+    } catch { /* the note was removed */ }
+  }
+
+  private async rememberAllQueue(): Promise<void> {
+    const folder = this.queueFolder();
+    if (!folder) return;
+    for (const f of this.app.vault.getMarkdownFiles()) if (inFolder(f.path, folder) && !this.queueHashes.has(f.path)) await this.rememberQueueNote(f);
+  }
+
+  private onQueueModify(file: TFile): void {
+    if (!this.isQueueNote(file)) return;
+    window.clearTimeout(this.queueTimers.get(file.path));
+    this.queueTimers.set(file.path, window.setTimeout(() => { this.queueTimers.delete(file.path); void this.reconcileQueueNote(file); }, this.queueSettleMs));
+  }
+
+  /**
+   * After a Queue note has settled: if its text or properties really changed, stamp "modified";
+   * and keep "completed" in step with the status, even when the status was edited by hand.
+   * Stamping "modified" itself does not count as an edit.
+   */
+  async reconcileQueueNote(file: TFile): Promise<void> {
+    if (!this.isQueueNote(file) || !this.app.vault.getAbstractFileByPath(file.path)) return;
+    const data = await this.app.vault.read(file);
+    const hash = hashText(withoutModified(data));
+    const prev = this.queueHashes.get(file.path);
+    this.queueHashes.set(file.path, hash);
+    const edited = prev !== undefined && prev !== hash;
+
+    const fm = this.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+    const hasStatus = fm?.["status"] !== undefined && fm?.["status"] !== null;
+    const status = normalizeStatus(fm?.["status"]);
+    const needDone = hasStatus && status === "Completed" && !dateMs(fm?.["completed"]);
+    const needClear = hasStatus && status !== "Completed" && !!fm?.["completed"];
+    if (!edited && !needDone && !needClear) return;
+
+    await this.app.fileManager.processFrontMatter(file, (f) => {
+      const stamp = isoDateTime(new Date());
+      if (needDone) f["completed"] = stamp;
+      if (needClear) f["completed"] = null;
+      if (edited) f["modified"] = stamp;
+    });
+    await this.rememberQueueNote(file);
+  }
+
+  /** Adds an open checkbox todo to a note (at the bottom), dated today. Used by the Wishlist tab. Returns true if it was added. */
+  async addTodo(input: string, notePath: string): Promise<boolean> {
     const text = input.trim().replace(/\s+/g, " ");
     if (!text) return false;
     const line = `- [ ] ${text} ➕ ${isoDate(new Date())}`;

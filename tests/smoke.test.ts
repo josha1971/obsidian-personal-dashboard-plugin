@@ -5,6 +5,8 @@ import DashboardPlugin from "../src/main";
 import { addDays, isoDate } from "../src/dates";
 import { LogModal, QuickThoughtModal } from "../src/modals";
 import { readInbox } from "../src/store";
+import { QueueItemModal } from "../src/queueModal";
+import { DashboardSettingTab } from "../src/settings";
 import { DecisionModal, LetterModal } from "../src/lookbackModals";
 
 installDomHelpers();
@@ -30,6 +32,28 @@ function makeApp() {
     const listItems = fx.content.split("\n").flatMap((l, i) => { const m = /^\s*[-*] \[(.)\]/.exec(l); return m ? [{ task: m[1], position: { start: { line: i } } }] : []; });
     return { frontmatter: fx.fm, listItems, tags: [] as { tag: string }[] };
   };
+  // A tiny reader for the properties in a note's frontmatter, so notes created by the plugin can be read back.
+  const parseFm = (content: string) => {
+    const m = /^---\n([\s\S]*?)\n---/.exec(content);
+    const fm: Record<string, unknown> = {};
+    if (!m) return fm;
+    let last = "";
+    for (const line of m[1].split("\n")) {
+      const item = /^\s+-\s+(.*)$/.exec(line);
+      if (item && last) {
+        const list = Array.isArray(fm[last]) ? (fm[last] as string[]) : [];
+        list.push(item[1].replace(/^"|"$/g, ""));
+        fm[last] = list;
+        continue;
+      }
+      const kv = /^([\w-]+):\s*(.*)$/.exec(line);
+      if (!kv) continue;
+      last = kv[1];
+      const v = kv[2].trim();
+      fm[kv[1]] = v === "" ? null : /^\d+$/.test(v) ? Number(v) : v;
+    }
+    return fm;
+  };
   const app: any = {
     files,
     opened: [] as string[],
@@ -42,7 +66,9 @@ function makeApp() {
       read: async (f: TFile) => files.get(f.path)!.content,
       modify: async (f: TFile, c: string) => { files.get(f.path)!.content = c; },
       process: async (f: TFile, fn: (d: string) => string) => { const fx = files.get(f.path)!; fx.content = fn(fx.content); return fx.content; },
-      create: async (p: string, c: string) => add(p, c, {}),
+      create: async (p: string, c: string) => add(p, c, parseFm(c)),
+      createBinary: async (p: string, _b: ArrayBuffer) => add(p, "binary", undefined),
+      getAllFolders: () => [],
       createFolder: async () => {},
       on: () => ({}),
     },
@@ -50,12 +76,22 @@ function makeApp() {
       getFileCache: cache, resolvedLinks: {} as Record<string, Record<string, number>>,
       getFirstLinkpathDest: (n: string) => [...files.values()].map((x) => x.file).find((f) => f.basename === n) ?? null,
       on: () => ({}),
+      offref: () => {},
     },
     fileManager: {
+      getAvailablePathForAttachment: async (name: string) => `Attachments/${name}`,
+      generateMarkdownLink: (f: TFile) => `[[${f.name}]]`,
+      renameFile: async (f: TFile, newPath: string) => {
+        const fx = files.get(f.path)!;
+        files.delete(f.path);
+        const nf = new TFile(newPath);
+        Object.assign(f, { path: nf.path, name: nf.name, basename: nf.basename, parent: nf.parent });
+        files.set(newPath, fx);
+      },
       processFrontMatter: async (f: TFile, fn: (fm: any) => void) => { const fx = files.get(f.path)!; fx.fm = fx.fm ?? {}; fn(fx.fm); },
       trashFile: async (f: TFile) => { files.delete(f.path); },
     },
-    workspace: { getLeavesOfType: () => [], getLeaf: () => ({ openFile: async (f: TFile) => { app.opened.push(f.path); }, setViewState: async () => {} }), revealLeaf() {}, getActiveFile: () => null, on: () => ({}) },
+    workspace: { onLayoutReady: (cb: () => void) => cb(), getLeavesOfType: () => [], getLeaf: () => ({ openFile: async (f: TFile) => { app.opened.push(f.path); }, setViewState: async () => {} }), revealLeaf() {}, getActiveFile: () => null, on: () => ({}) },
     commands: { executeCommandById: () => true },
     loadLocalStorage: () => null,
     saveLocalStorage: () => {},
@@ -108,7 +144,7 @@ describe("plugin smoke test", () => {
 
   it("renders every page without errors", async () => {
     const types = Object.keys((ctx.plugin as any).views);
-    expect(types.length).toBe(11);
+    expect(types.length).toBe(12);
     for (const t of types) {
       const state = t.endsWith("overview") ? { path: "Plans/Autumn market stall.md" } : undefined;
       const v = await render(ctx.plugin, ctx.app, t, state);
@@ -131,7 +167,7 @@ describe("plugin smoke test", () => {
     const tabs = [...listsBox(v).querySelectorAll(".pd-tab")].map((b: Element) => b.textContent);
     expect(tabs[0]).toBe("Recently modified");
     expect(tabs[1]).toMatch(/^Review Clipboard\d+$/);
-    expect(tabs[2]).toMatch(/^Todos\d+$/);
+    expect(tabs[2]).toMatch(/^Queue Inbox\d*$/);
     expect(tabs[3]).toMatch(/^Wishlist\d+$/);
     const text = v.contentEl.textContent!;
     expect(text).not.toContain("From the garden");
@@ -199,7 +235,8 @@ describe("plugin smoke test", () => {
     expect(tab(v, "Review Clipboard").classList.contains("is-active")).toBe(true);
     expect(tab(v, "Recently modified").classList.contains("is-active")).toBe(false);
     const names = [...box.querySelectorAll(".pd-logrow-name")].map((e) => e.textContent);
-    expect(names.slice(0, 3)).toEqual(["Clip new", "No category either", "No category"]);
+    expect(names.filter((n) => ["Clip new", "No category either", "No category"].includes(n!))).toEqual(["Clip new", "No category either", "No category"]);
+    expect(names.some((n) => / - Market sign ideas$/.test(n!))).toBe(true); // made from the New note box earlier: really in Clipboard
     expect(names).not.toContain("Pine & Plum");
     expect(names).not.toContain("Books");
     expect(box.textContent).toContain("No category");
@@ -211,47 +248,13 @@ describe("plugin smoke test", () => {
     expect(ctx.plugin.settings.homeTab).toBe("recent");
   });
 
-  it("the Todos tab lists open todos oldest first, with created and note under each, and adds new ones to the on-the-fly note", async () => {
-    const v = await render(ctx.plugin, ctx.app, "personal-dashboard-home");
-    tab(v, "Todos").click();
-    const box = listsBox(v);
-    expect(tab(v, "Todos").classList.contains("is-active")).toBe(true);
-    const texts = [...box.querySelectorAll(".pd-task-text")].map((e) => e.textContent);
-    expect(texts).toContain("Older task");
-    expect(texts.indexOf("Older task")).toBeLessThan(texts.indexOf("Newer task"));
-    expect(texts).not.toContain("Banner"); // done
-    const row = [...box.querySelectorAll(".pd-task")].find((r) => r.querySelector(".pd-task-text")!.textContent === "Older task") as HTMLElement;
-    expect(row.querySelector(".pd-task-meta")!.textContent).toMatch(/^Created .* - Task list notes$/);
-    expect(Number(tab(v, "Todos").querySelector(".pd-tab-count")!.textContent)).toBe(texts.length);
-
-    const input = box.querySelector(".pd-todo-add input") as HTMLInputElement;
-    input.value = "Renew passport"; input.dispatchEvent(new Event("input"));
-    input.dispatchEvent(new (window as any).KeyboardEvent("keydown", { key: "Enter" }));
-    await new Promise((r) => setTimeout(r, 20));
-    const todoFile = ctx.files.get("00. PRIMARY FOLDER/On The Fly Todo List.md")!;
-    expect(todoFile.content).toMatch(/^- \[ \] Renew passport ➕ \d{4}-\d{2}-\d{2}\n$/);
-    ctx.plugin.invalidate();
-    // A second one goes underneath the first.
-    await ctx.plugin.addTodo("Book dentist");
-    expect(todoFile.content.split("\n").slice(0, 2).map((l) => l.replace(/ ➕.*/, ""))).toEqual(["- [ ] Renew passport", "- [ ] Book dentist"]);
-    // Both show up, newest at the end.
-    ctx.plugin.invalidate();
-    const again = await render(ctx.plugin, ctx.app, "personal-dashboard-home");
-    const after = [...listsBox(again).querySelectorAll(".pd-task-text")].map((e) => e.textContent);
-    expect(after.indexOf("Renew passport")).toBeLessThan(after.indexOf("Book dentist"));
-    expect(after.indexOf("Book dentist")).toBe(after.length - 1);
-    ctx.plugin.settings.homeTab = "recent";
-  });
-
-  it("Wishlist todos are kept out of Tasks and the Todos tab, and shown only on the Wishlist tab", async () => {
+  it("Wishlist todos are kept out of the checkbox Tasks page and shown on the Wishlist tab", async () => {
     const tasksPage = await render(ctx.plugin, ctx.app, "personal-dashboard-tasks");
     tasksPage.status = "all";
     expect(tasksPage.contentEl.textContent).not.toContain("New lens");
     expect(tasksPage.contentEl.textContent).not.toContain("Standing desk");
 
     const v = await render(ctx.plugin, ctx.app, "personal-dashboard-home");
-    tab(v, "Todos").click();
-    expect(listsBox(v).textContent).not.toContain("New lens");
     tab(v, "Wishlist").click();
     const box = listsBox(v);
     const texts = [...box.querySelectorAll(".pd-task-text")].map((e) => e.textContent);
@@ -263,7 +266,6 @@ describe("plugin smoke test", () => {
     expect(await ctx.plugin.addTodo("Fuji lens cap", ctx.plugin.settings.wishlistNotePath)).toBe(true);
     const wish = ctx.files.get("00. PRIMARY FOLDER/Wishlist.md")!.content.split("\n");
     expect(wish.filter(Boolean).pop()).toMatch(/^- \[ \] Fuji lens cap ➕ \d{4}/);
-    expect(ctx.files.get("00. PRIMARY FOLDER/On The Fly Todo List.md")!.content).not.toContain("Fuji lens cap");
 
     // Search and Review still see everything.
     expect((await ctx.plugin.getAllTasks()).some((t) => t.info.text === "New lens")).toBe(true);
@@ -271,11 +273,252 @@ describe("plugin smoke test", () => {
     ctx.plugin.settings.homeTab = "recent";
   });
 
+  // ---------------------------------------------------------------- Queue
+
+  const wait = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+  const dt = (store: Record<string, string> = {}) => ({ setData: (k: string, v: string) => { store[k] = v; }, getData: (k: string) => store[k], effectAllowed: "" });
+  const fire = (el: Element, type: string, extra: Record<string, unknown> = {}) => {
+    const ev = new Event(type, { bubbles: true, cancelable: true });
+    for (const [k, v] of Object.entries(extra)) Object.defineProperty(ev, k, { value: v });
+    el.dispatchEvent(ev);
+    return ev;
+  };
+  const navBtn = (v: any, status: string) => [...v.contentEl.querySelectorAll(".pd-queue-nav-btn")].find((b: Element) => b.textContent!.startsWith(status)) as HTMLElement;
+  const queueRows = (v: any) => [...v.contentEl.querySelectorAll(".pd-queue-list .pd-queue-item")] as HTMLElement[];
+  const qFile = (name: string) => ctx.files.get(`Queue/${name}.md`)!;
+
+  it("the settings page renders, with a Queue folder setting", async () => {
+    const tab = new DashboardSettingTab(ctx.app, ctx.plugin);
+    expect(() => tab.display()).not.toThrow();
+  });
+
+  it("Queue asks you to choose a folder first, on its page and on Home", async () => {
+    expect(ctx.plugin.queueFolder()).toBeNull();
+    const q = await render(ctx.plugin, ctx.app, "personal-dashboard-queue");
+    expect(q.contentEl.textContent).toContain("Choose where your Queue lives");
+    expect(q.contentEl.querySelector(".pd-queue-nav")).toBeNull();
+    const h = await render(ctx.plugin, ctx.app, "personal-dashboard-home");
+    tab(h, "Queue Inbox").click();
+    expect(listsBox(h).textContent).toContain("Choose where your Queue lives");
+    expect(await ctx.plugin.createQueueItem("Nope", "Inbox")).toBeNull();
+    expect([...ctx.files.keys()].some((k) => k.includes("Nope"))).toBe(false);
+    ctx.plugin.settings.homeTab = "recent";
+  });
+
+  it("a new Queue item is its own note, with the five properties and the chosen status", async () => {
+    ctx.plugin.settings.queueFolder = "Queue";
+    const f = await ctx.plugin.createQueueItem("Call the dentist", "Inbox");
+    expect(f!.path).toBe("Queue/Call the dentist.md");
+    expect(qFile("Call the dentist").content).toMatch(/^---\ncreated: \d{4}-\d{2}-\d{2}T[\d:]+\nmodified: \d{4}-\d{2}-\d{2}T[\d:]+\nstatus: Inbox\neffort:\ncompleted:\n---\n$/);
+    // Same title again: never overwrites.
+    expect((await ctx.plugin.createQueueItem("Call the dentist", "Inbox"))!.path).toBe("Queue/Call the dentist 2.md");
+    const items = ctx.plugin.getQueue();
+    expect(items.map((i) => i.title).sort()).toEqual(["Call the dentist", "Call the dentist 2"]);
+    expect(items.every((i) => i.status === "Inbox")).toBe(true);
+  });
+
+  it("the Queue page opens on Inbox with the six statuses on the left and counts", async () => {
+    const v = await render(ctx.plugin, ctx.app, "personal-dashboard-queue");
+    const names = [...v.contentEl.querySelectorAll(".pd-queue-nav-btn")].map((b: Element) => b.textContent!.replace(/\d+$/, ""));
+    expect(names).toEqual(["Inbox", "Today", "Upcoming", "Someday", "Anyday", "Completed"]);
+    expect(navBtn(v, "Inbox").classList.contains("is-active")).toBe(true);
+    expect(navBtn(v, "Inbox").textContent).toBe("Inbox2");
+    expect(v.contentEl.querySelector(".pd-queue-title")!.textContent).toBe("Inbox");
+    expect(queueRows(v).map((r) => r.querySelector(".pd-task-text")!.textContent)).toHaveLength(2);
+    expect((v.contentEl.querySelector(".pd-queue-main .pd-todo-add input") as HTMLInputElement).placeholder).toBe("Add to Inbox");
+  });
+
+  it("adding from the Queue page gives the item the status you are viewing", async () => {
+    const v = await render(ctx.plugin, ctx.app, "personal-dashboard-queue");
+    navBtn(v, "Today").click();
+    await wait();
+    const input = v.contentEl.querySelector(".pd-queue-main .pd-todo-add input") as HTMLInputElement;
+    expect(input.placeholder).toBe("Add to Today");
+    input.value = "Write the report";
+    fire(input, "keydown", { key: "Enter" });
+    await wait();
+    expect(qFile("Write the report").content).toContain("status: Today");
+    expect(ctx.plugin.getQueue().find((i) => i.title === "Write the report")!.status).toBe("Today");
+    const again = await render(ctx.plugin, ctx.app, "personal-dashboard-queue");
+    navBtn(again, "Today").click();
+    await wait();
+    expect(again.contentEl.textContent).toContain("Write the report");
+  });
+
+  it("dragging an item onto a status on the left changes its status", async () => {
+    const v = await render(ctx.plugin, ctx.app, "personal-dashboard-queue");
+    const row = queueRows(v).find((r) => r.querySelector(".pd-task-text")!.textContent === "Call the dentist")!;
+    expect(row.draggable).toBe(true);
+    const store: Record<string, string> = {};
+    fire(row, "dragstart", { dataTransfer: dt(store) });
+    expect(store["text/plain"]).toBe("Queue/Call the dentist.md");
+    const target = navBtn(v, "Upcoming");
+    fire(target, "dragover", { dataTransfer: dt(store) });
+    expect(target.classList.contains("is-over")).toBe(true);
+    fire(target, "drop", { dataTransfer: dt(store) });
+    await wait();
+    expect(target.classList.contains("is-over")).toBe(false);
+    expect(qFile("Call the dentist").fm!.status).toBe("Upcoming");
+    expect(String(qFile("Call the dentist").fm!.modified)).toMatch(/^\d{4}-/);
+    expect(qFile("Call the dentist").fm!.completed).toBeNull();
+  });
+
+  it("completing sets the completed date, and moving it out clears it", async () => {
+    const f = qFile("Write the report").file as any;
+    await ctx.plugin.setQueueStatus(f, "Completed");
+    expect(qFile("Write the report").fm).toMatchObject({ status: "Completed" });
+    expect(String(qFile("Write the report").fm!.completed)).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    // Dropping it on Completed from the page does the same; the check circle on a completed row moves it back to Inbox.
+    const v = await render(ctx.plugin, ctx.app, "personal-dashboard-queue");
+    navBtn(v, "Completed").click();
+    await wait();
+    const row = queueRows(v).find((r) => r.querySelector(".pd-task-text")!.textContent === "Write the report")!;
+    expect(row.classList.contains("is-done")).toBe(true);
+    expect(row.textContent).toContain("Completed");
+    (row.querySelector(".pd-check") as HTMLElement).click();
+    await wait();
+    expect(qFile("Write the report").fm).toMatchObject({ status: "Inbox", completed: null });
+  });
+
+  it("Home's Queue Inbox tab shows the 10 newest Inbox items and adds new ones to the Inbox", async () => {
+    for (let i = 1; i <= 12; i++) ctx.add(`Queue/Item ${String(i).padStart(2, "0")}.md`, "", { status: "Inbox", created: `2026-11-${String(i).padStart(2, "0")}T09:00:00`, modified: `2026-11-${String(i).padStart(2, "0")}T09:00:00` }, 30);
+    ctx.plugin.invalidate();
+    const v = await render(ctx.plugin, ctx.app, "personal-dashboard-home");
+    tab(v, "Queue Inbox").click();
+    const box = listsBox(v);
+    const names = [...box.querySelectorAll(".pd-queue-item .pd-task-text")].map((e) => e.textContent);
+    expect(names).toHaveLength(10);
+    expect(names[0]).toMatch(/^(Call the dentist 2|Write the report)$/); // created today: newest
+    expect(names).toContain("Item 12");
+    expect(names).not.toContain("Item 01");
+    expect(box.textContent).toMatch(/Showing 10 of \d+/);
+    expect(Number(tab(v, "Queue Inbox").querySelector(".pd-tab-count")!.textContent)).toBeGreaterThan(10);
+    const input = box.querySelector(".pd-todo-add input") as HTMLInputElement;
+    expect(input.placeholder).toBe("Add to Queue Inbox");
+    input.value = "Book flights";
+    fire(input, "keydown", { key: "Enter" });
+    await wait();
+    expect(qFile("Book flights").content).toContain("status: Inbox");
+    ctx.plugin.settings.homeTab = "recent";
+  });
+
+  it("clicking an item opens the pop-up; saving changes the note body, status, effort, title and modified date", async () => {
+    const file = qFile("Item 05").file as any;
+    qFile("Item 05").content = "---\ncreated: 2026-11-05T09:00:00\nmodified: 2026-11-05T09:00:00\nstatus: Inbox\n---\nold notes\n![[Pasted image 1.png]]\n";
+    const m = new QueueItemModal(ctx.app, ctx.plugin, file);
+    m.open();
+    await wait();
+    const c = m.contentEl;
+    const [title] = c.querySelectorAll("input") as any;
+    const [status, effort] = c.querySelectorAll("select") as any;
+    const area = c.querySelector("textarea") as HTMLTextAreaElement;
+    expect(title.value).toBe("Item 05");
+    expect(status.value).toBe("Inbox");
+    expect([...status.options].map((o: any) => o.value)).toEqual(["Inbox", "Today", "Upcoming", "Someday", "Anyday", "Completed"]);
+    expect([...effort.options].map((o: any) => o.value)).toEqual(["", "1", "2", "3", "4", "5"]);
+    expect(area.value).toBe("old notes\n![[Pasted image 1.png]]\n"); // the note's own body
+
+    title.value = "Item five"; fire(title, "input");
+    status.value = "Today"; fire(status, "change");
+    effort.value = "4"; fire(effort, "change");
+    area.value = "new notes with **bold**\n![[Pasted image 1.png]]"; fire(area, "input");
+    (c.querySelector(".mod-cta") as HTMLElement).click();
+    await wait(50);
+
+    const saved = ctx.files.get("Queue/Item five.md")!;
+    expect(ctx.files.has("Queue/Item 05.md")).toBe(false);
+    expect(saved.content).toBe("---\ncreated: 2026-11-05T09:00:00\nmodified: 2026-11-05T09:00:00\nstatus: Inbox\n---\nnew notes with **bold**\n![[Pasted image 1.png]]\n");
+    expect(saved.fm).toMatchObject({ status: "Today", effort: 4 });
+    expect(String(saved.fm!.modified)).not.toBe("2026-11-05T09:00:00");
+  });
+
+  it("closing the pop-up with nothing changed writes nothing; closing after a change saves it", async () => {
+    const f = ctx.files.get("Queue/Item five.md")!;
+    const file = f.file as any;
+    const before = JSON.stringify([f.content, f.fm]);
+    const m = new QueueItemModal(ctx.app, ctx.plugin, file);
+    m.open();
+    await wait();
+    m.close();
+    await wait();
+    expect(JSON.stringify([f.content, f.fm])).toBe(before);
+
+    const m2 = new QueueItemModal(ctx.app, ctx.plugin, file);
+    m2.open();
+    await wait();
+    const area = m2.contentEl.querySelector("textarea") as HTMLTextAreaElement;
+    area.value = "typed, then closed with the X"; fire(area, "input");
+    m2.close();
+    await wait(50);
+    expect(f.content).toContain("typed, then closed with the X");
+  });
+
+  it("pasting an image saves it as an attachment and embeds it in the body", async () => {
+    const file = ctx.files.get("Queue/Item five.md")!.file as any;
+    const m = new QueueItemModal(ctx.app, ctx.plugin, file);
+    m.open();
+    await wait();
+    const area = m.contentEl.querySelector("textarea") as HTMLTextAreaElement;
+    area.value = "before after"; fire(area, "input");
+    area.selectionStart = area.selectionEnd = 7;
+    const png = { kind: "file", type: "image/png", getAsFile: () => ({ arrayBuffer: async () => new ArrayBuffer(8) }) };
+    const ev = fire(area, "paste", { clipboardData: { items: [png], getData: () => "" } });
+    await wait(50);
+    expect(ev.defaultPrevented).toBe(true);
+    expect(area.value).toMatch(/^before !\[\[Pasted image \d{14}\.png\]\]after$/);
+    expect([...ctx.files.keys()].some((k) => /^Attachments\/Pasted image \d{14}\.png$/.test(k))).toBe(true);
+    // Pasting text (even if an image rides along) stays a normal paste.
+    const ev2 = fire(area, "paste", { clipboardData: { items: [png], getData: () => "some text" } });
+    expect(ev2.defaultPrevented).toBe(false);
+    (m.contentEl.querySelector(".mod-cta") as HTMLElement).click();
+    await wait(50);
+    expect(ctx.files.get("Queue/Item five.md")!.content).toMatch(/!\[\[Pasted image \d{14}\.png\]\]after\n$/);
+  });
+
+  it("modified is stamped only after a real edit, and completed follows the status however it was changed", async () => {
+    const fx = ctx.files.get("Queue/Item 12.md")!;
+    const file = fx.file as any;
+    fx.content = "---\ncreated: 2026-11-12T09:00:00\nmodified: 2026-11-12T09:00:00\nstatus: Inbox\n---\nbody\n";
+    fx.fm = { status: "Inbox", created: "2026-11-12T09:00:00", modified: "2026-11-12T09:00:00" };
+    await ctx.plugin.rememberQueueNote(file);
+
+    // Nothing changed: no stamp.
+    await ctx.plugin.reconcileQueueNote(file);
+    expect(fx.fm!.modified).toBe("2026-11-12T09:00:00");
+    // The plugin's own stamp is not an edit.
+    fx.content = fx.content.replace("modified: 2026-11-12T09:00:00", "modified: 2030-01-01T00:00:00");
+    await ctx.plugin.reconcileQueueNote(file);
+    expect(fx.fm!.modified).toBe("2026-11-12T09:00:00");
+    // A real edit is stamped.
+    fx.content = fx.content.replace("body", "body, edited");
+    await ctx.plugin.reconcileQueueNote(file);
+    expect(String(fx.fm!.modified)).not.toBe("2026-11-12T09:00:00");
+    const stamped = fx.fm!.modified;
+    await ctx.plugin.reconcileQueueNote(file); // and not again
+    expect(fx.fm!.modified).toBe(stamped);
+
+    // Status set to Completed by hand in the note: the completed date appears.
+    fx.fm!.status = "Completed";
+    await ctx.plugin.reconcileQueueNote(file);
+    expect(String(fx.fm!.completed)).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    // And leaving Completed by hand clears it.
+    fx.fm!.status = "Someday";
+    await ctx.plugin.reconcileQueueNote(file);
+    expect(fx.fm!.completed).toBeNull();
+    // Notes outside the Queue folder are never touched.
+    const outside = ctx.files.get("Dune.md")!;
+    const copy = JSON.stringify(outside.fm);
+    outside.fm!.status = "Completed";
+    await ctx.plugin.reconcileQueueNote(outside.file as any);
+    expect(outside.fm!.completed).toBeUndefined();
+    outside.fm = JSON.parse(copy);
+  });
+
   it("Home has no top button bar, and exactly the six shortcut buttons under the date", async () => {
     const v = await render(ctx.plugin, ctx.app, "personal-dashboard-home");
     expect(v.contentEl.querySelector(".pd-nav")).toBeNull();
     const bar = v.contentEl.querySelector(".pd-actions") as HTMLElement;
-    expect([...bar.querySelectorAll(".pd-btn")].map((b: Element) => b.textContent)).toEqual(["Add Quick Thought", "Log", "Open Inbox", "Tasks", "Logs", "Look Back"]);
+    expect([...bar.querySelectorAll(".pd-btn")].map((b: Element) => b.textContent)).toEqual(["Add Quick Thought", "Log", "Open Inbox", "Queue", "Logs", "Look Back"]);
   });
 
   it("other pages have just a Home button at the top", async () => {
