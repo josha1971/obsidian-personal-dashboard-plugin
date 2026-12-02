@@ -168,7 +168,8 @@ export class HomeView extends DashView {
       return;
     }
     for (const it of recent) renderQueueRow(list, it, this.plugin);
-    const more = list.createEl("button", { text: inbox.length > recent.length ? `Showing ${recent.length} of ${inbox.length}. Open the Queue` : "Open the Queue", cls: "pd-link" });
+    const foot = list.createDiv({ cls: "pd-list-foot" });
+    const more = foot.createEl("button", { text: inbox.length > recent.length ? `Showing ${recent.length} of ${inbox.length}. Open the Queue` : "Open the Queue", cls: "pd-link" });
     more.addEventListener("click", () => void this.plugin.navigate(this.leaf, "queue"));
   }
 

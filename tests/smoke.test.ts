@@ -898,6 +898,17 @@ describe("plugin smoke test", () => {
     expect(ctx.files.get("00. PRIMARY FOLDER/Wishlist.md")!.content).toMatch(/- \[ \] Standing desk/);
   });
 
+  // Not a real test: with DUMP_DIR set it writes the pages' HTML so the layout can be looked at in a browser.
+  it.skipIf(!process.env.DUMP_DIR)("dump pages for a visual check", async () => {
+    const fs = await import("node:fs");
+    ctx.plugin.settings.homeTab = "queue";
+    const home = await render(ctx.plugin, ctx.app, "personal-dashboard-home");
+    fs.writeFileSync(`${process.env.DUMP_DIR}/home.html`, home.contentEl.outerHTML);
+    const q = await render(ctx.plugin, ctx.app, "personal-dashboard-queue");
+    fs.writeFileSync(`${process.env.DUMP_DIR}/queue.html`, q.contentEl.outerHTML);
+    ctx.plugin.settings.homeTab = "recent";
+  });
+
   it("no unexpected error notices were shown", () => {
     const bad = Notice.messages.filter((m) => /could not|error/i.test(m));
     expect(bad).toEqual([]);

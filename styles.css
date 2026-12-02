@@ -304,3 +304,19 @@
   .pd-queue-nav { flex-direction: row; overflow-x: auto; }
   .pd-queue-nav-btn { white-space: nowrap; }
 }
+
+/* Spacing: Queue page and the Home lists */
+.pd-view button.pd-link { background: transparent !important; border: none !important; box-shadow: none !important; }
+.pd-lists-extra { margin-bottom: 12px; }
+.pd-lists .pd-todo-add { margin: 10px 0 6px; }
+.pd-list-foot { margin-top: 14px; padding-bottom: 4px; }
+.pd-list-foot .pd-link { padding-left: 0; }
+
+.pd-nav { margin-bottom: 20px; }
+.pd-queue { gap: 36px; margin-top: 8px; }
+.pd-queue-nav { gap: 8px; }
+.pd-queue-nav-btn { padding: 9px 12px; }
+.pd-queue-top { margin: 2px 0 16px; }
+.pd-queue-title { font-size: 1.7em; line-height: 1.2; }
+.pd-queue-main .pd-todo-add { margin: 0 0 20px; }
+.pd-queue-list .pd-queue-item { padding: 12px 10px; }
