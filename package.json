@@ -1,13 +1,14 @@
 {
   "name": "personal-dashboard",
-  "version": "0.1.0",
-  "description": "A rule-based personal dashboard for Obsidian: capture, tasks and structured quick logs.",
+  "version": "0.2.0",
+  "description": "A home dashboard for your vault: a to-do Queue, quick capture, notes to review, favorites, a running daily log, and logs.",
   "main": "main.js",
   "private": true,
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
-    "test": "vitest run"
+    "test": "vitest run",
+    "version": "node version-bump.mjs"
   },
   "license": "MIT",
   "devDependencies": {
@@ -17,5 +18,10 @@
     "obsidian": "^1.14.4",
     "typescript": "^7.0.2",
     "vitest": "^5.1.0"
+  },
+  "author": "Josh Anderson",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/josha1971/obsidian-personal-dashboard-plugin.git"
   }
 }

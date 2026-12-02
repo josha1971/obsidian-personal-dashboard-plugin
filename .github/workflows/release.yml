@@ -1,0 +1,48 @@
+# Builds and tests on every push. On the default branch, it also publishes a GitHub release
+# whenever the version in manifest.json has no release yet. BRAT (and manual installs) take
+# main.js, manifest.json and styles.css from that release.
+#
+# To ship an update: bump the version (npm version patch --no-git-tag-version), commit, push.
+name: Build and release
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+
+      - name: Check the version numbers agree
+        run: |
+          M=$(jq -r .version manifest.json)
+          P=$(jq -r .version package.json)
+          if [ "$M" != "$P" ]; then echo "manifest.json ($M) and package.json ($P) have different versions"; exit 1; fi
+          if ! jq -e --arg v "$M" 'has($v)' versions.json >/dev/null; then echo "versions.json has no entry for $M"; exit 1; fi
+
+      - name: Publish a release if this version has none yet
+        if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(jq -r .version manifest.json)
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "Release $VERSION already exists; nothing to publish."
+          else
+            gh release create "$VERSION" main.js manifest.json styles.css \
+              --title "$VERSION" --generate-notes --target "$GITHUB_SHA"
+          fi

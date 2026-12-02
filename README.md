@@ -38,9 +38,32 @@ Home has seven shortcut buttons (Today, Add Quick Thought, Log, Open Inbox, Queu
 
 ## Install
 
-Copy `main.js`, `manifest.json` and `styles.css` into `<vault>/.obsidian/plugins/personal-dashboard/`, then enable **Personal Dashboard** under Settings, Community plugins. Needs Obsidian 1.8.7 or newer. Works on mobile.
+Needs Obsidian 1.8.7 or newer. Works on desktop and mobile.
 
-Build from source: `npm install && npm run build`. Tests: `npm test` (parsing, note building, and a smoke test that renders every page against a fake vault).
+### With BRAT (gets updates automatically)
+
+1. Install **BRAT** from Settings → Community plugins → Browse, and enable it.
+2. Open the command palette and run **BRAT: Add a beta plugin for testing**.
+3. Paste `josha1971/obsidian-personal-dashboard-plugin`, choose the latest version, and add it.
+4. Enable **Personal Dashboard** under Settings → Community plugins.
+
+BRAT checks for new releases when Obsidian starts. To check right away, run **BRAT: Check for updates to all beta plugins**. BRAT only updates when the version number goes up.
+
+### By hand
+
+Download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/josha1971/obsidian-personal-dashboard-plugin/releases/latest) into `<vault>/.obsidian/plugins/personal-dashboard/`, then enable the plugin.
+
+## Releasing an update
+
+1. Bump the version everywhere at once: `npm version patch --no-git-tag-version` (or `minor`). This updates `package.json`, `manifest.json` and `versions.json`.
+2. `npm run build`, then commit everything (including `main.js`) and push to the default branch.
+3. The **Build and release** GitHub Action builds, runs the tests, and publishes a release named after the version with `main.js`, `manifest.json` and `styles.css` attached. It does nothing if that version already has a release, so a push without a version bump just runs the checks.
+
+The release tag must match `manifest.json` exactly (for example `0.2.1`, with no `v`), and the workflow does this for you.
+
+## Development
+
+`npm install`, then `npm run dev` to rebuild on every change, `npm run build` for a production build, and `npm test` for the tests (parsing, note building, and a smoke test that renders every page against a fake vault).
 
 ## Settings
 
