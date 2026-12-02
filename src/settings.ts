@@ -22,6 +22,8 @@ export interface DashboardSettings {
   writeCategory: string;
   /** The running daily log the Today button opens. Each day is added at the top. */
   dailyLogPath: string;
+  /** Try Obsidian's own editor (Live Preview) in the Queue pop-up. Falls back to a simple text box by itself. */
+  queueLiveEditor: boolean;
   /** Where every Queue item (one note each) lives. Empty until the user picks one. */
   queueFolder: string;
   /** The Wishlist tab reads and writes only this note. Its todos are kept out of Tasks and the Todos tab. */
@@ -67,6 +69,7 @@ export const DEFAULT_SETTINGS: DashboardSettings = {
   writeCategory: "Writing",
   clipboardCategory: "Clipboard",
   dailyLogPath: "00. PRIMARY FOLDER/Running Daily Log.md",
+  queueLiveEditor: true,
   queueFolder: "",
   wishlistNotePath: "00. PRIMARY FOLDER/Wishlist.md",
   newNoteCategories: ["Work", "Journal", "Clipboard"],
@@ -140,6 +143,11 @@ export class DashboardSettingTab extends PluginSettingTab {
         t.setPlaceholder("Pick a folder").setValue(s.queueFolder).onChange(async (v) => { s.queueFolder = v.trim().replace(/^\/+|\/+$/g, ""); await save(); });
         new PathSuggest(this.app, t.inputEl, "folder", async (path) => { s.queueFolder = path; await save(); });
       });
+
+    new Setting(containerEl)
+      .setName("Use Obsidian's own editor in the Queue pop-up")
+      .setDesc("Shows the item's notes in the real editor, with the rendered markdown as you type. This relies on parts of Obsidian that are not officially documented. If it does not work in your version it falls back to a simple text box by itself. Turn this off to always use the simple text box.")
+      .addToggle((t) => t.setValue(s.queueLiveEditor).onChange(async (on) => { s.queueLiveEditor = on; await save(); }));
 
     new Setting(containerEl).setName("Capture").setHeading();
     new Setting(containerEl)

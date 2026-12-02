@@ -1,6 +1,7 @@
 import { App, Component, MarkdownRenderer, Modal, Notice, TFile, setTooltip } from "obsidian";
 import type DashboardPlugin from "./main";
 import { friendlyDate, isoDate, pad } from "./dates";
+import { createEmbeddedEditor, EmbeddedEditor } from "./embeddedEditor";
 import { EFFORT_LABELS, STATUSES, Status, bodyOf, dateMs, normalizeStatus, parseEffort } from "./queue";
 
 const IMAGE_EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg", "image/bmp": "bmp" };
@@ -21,13 +22,26 @@ export class QueueItemModal extends Modal {
   private area!: HTMLTextAreaElement;
   private previewEl!: HTMLElement;
   private renderer = new Component();
+  /** Obsidian's own editor, when it could be used. Otherwise the plain text box (area) is used. */
+  private editor: EmbeddedEditor | null = null;
 
   constructor(app: App, private plugin: DashboardPlugin, private file: TFile) {
     super(app);
   }
 
   private snapshot(): string {
-    return JSON.stringify([this.title, this.body.replace(/\s+$/, ""), this.status, this.effort ?? null]);
+    return JSON.stringify([this.title, this.body.replace(/\r\n/g, "\n").replace(/\s+$/, ""), this.status, this.effort ?? null]);
+  }
+
+  /** Reads the text back from the editor, so nothing typed is missed. */
+  private syncBody(): void {
+    if (!this.editor) return;
+    try { this.body = this.editor.get(); } catch { /* the editor is gone */ }
+  }
+
+  private focusBody(): void {
+    if (this.editor) this.editor.focus();
+    else this.area?.focus();
   }
 
   async onOpen(): Promise<void> {
@@ -69,8 +83,43 @@ export class QueueItemModal extends Modal {
     ef.value = this.effort === undefined ? "" : String(this.effort);
     ef.addEventListener("change", () => { this.effort = ef.value ? Number(ef.value) : undefined; });
 
-    // Body: write or preview
+    // Body: Obsidian's own editor if it works here, otherwise a text box with a preview
     const bodyField = this.field(c, "Notes");
+    if (this.plugin.settings.queueLiveEditor) {
+      const host = bodyField.createDiv({ cls: "pd-queue-editor" });
+      this.editor = createEmbeddedEditor(this.app, host, this.body, () => this.syncBody());
+      if (this.editor) this.hookEditor(host);
+      else host.remove();
+    }
+    if (!this.editor) {
+      this.renderSimpleEditor(bodyField);
+      if (this.plugin.settings.queueLiveEditor) {
+        bodyField.createDiv({ text: "Using the simple text box: Obsidian's own editor couldn't be used here.", cls: "pd-muted pd-queue-fallback" });
+      }
+    }
+    title.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); this.focusBody(); } });
+
+    // Dates the plugin keeps for you
+    const info = c.createDiv({ cls: "pd-muted pd-queue-info" });
+    const today = new Date();
+    const when = (v: unknown, label: string) => { const ms = dateMs(v); if (ms !== undefined) info.createSpan({ text: `${label} ${friendlyDate(isoDate(new Date(ms)), today)}` }); };
+    when(fm["created"], "Created");
+    when(fm["modified"], "Modified");
+    when(fm["completed"], "Completed");
+
+    const foot = c.createDiv({ cls: "pd-footer" });
+    const save = foot.createEl("button", { text: "Save", cls: "pd-btn mod-cta" });
+    setTooltip(save, "Saves and closes (Ctrl/Cmd+Enter). Closing the window also saves", { delay: 300 });
+    save.addEventListener("click", () => void this.saveAndClose());
+    const open = foot.createEl("button", { text: "Open note", cls: "pd-btn" });
+    setTooltip(open, "Save, then open this item's note in a new tab", { delay: 300 });
+    open.addEventListener("click", async () => { await this.save(); this.close(); void this.plugin.openFile(this.file); });
+    foot.createSpan({ text: "Changes are saved when you close this window.", cls: "pd-muted pd-grow" });
+    window.setTimeout(() => title.focus(), 30);
+  }
+
+  /** The plain text box with a Write/Preview toggle. Used when Obsidian's editor is off or could not be used. */
+  private renderSimpleEditor(bodyField: HTMLElement): void {
     const tabs = bodyField.createDiv({ cls: "pd-seg pd-queue-tabs" });
     const write = tabs.createEl("button", { text: "Write", cls: "pd-seg-btn" });
     const prev = tabs.createEl("button", { text: "Preview", cls: "pd-seg-btn" });
@@ -100,25 +149,20 @@ export class QueueItemModal extends Modal {
     this.area.addEventListener("dragover", (e) => { if (e.dataTransfer?.types?.includes("Files")) e.preventDefault(); });
     this.area.addEventListener("drop", (e) => void this.onDrop(e));
     this.area.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); void this.saveAndClose(); } });
-    title.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); this.area.focus(); } });
+  }
 
-    // Dates the plugin keeps for you
-    const info = c.createDiv({ cls: "pd-muted pd-queue-info" });
-    const today = new Date();
-    const when = (v: unknown, label: string) => { const ms = dateMs(v); if (ms !== undefined) info.createSpan({ text: `${label} ${friendlyDate(isoDate(new Date(ms)), today)}` }); };
-    when(fm["created"], "Created");
-    when(fm["modified"], "Modified");
-    when(fm["completed"], "Completed");
-
-    const foot = c.createDiv({ cls: "pd-footer" });
-    const save = foot.createEl("button", { text: "Save", cls: "pd-btn mod-cta" });
-    setTooltip(save, "Saves and closes (Ctrl/Cmd+Enter). Closing the window also saves", { delay: 300 });
-    save.addEventListener("click", () => void this.saveAndClose());
-    const open = foot.createEl("button", { text: "Open note", cls: "pd-btn" });
-    setTooltip(open, "Save, then open this item's note in a new tab", { delay: 300 });
-    open.addEventListener("click", async () => { await this.save(); this.close(); void this.plugin.openFile(this.file); });
-    foot.createSpan({ text: "Changes are saved when you close this window.", cls: "pd-muted pd-grow" });
-    window.setTimeout(() => title.focus(), 30);
+  /**
+   * Obsidian's editor does not know where to save a pasted image for this note, so image paste and
+   * drop are handled here first (capture phase, before the editor sees them), as in the text box.
+   */
+  private hookEditor(host: HTMLElement): void {
+    host.addEventListener("paste", (e) => void this.onPaste(e as ClipboardEvent), true);
+    host.addEventListener("drop", (e) => void this.onDrop(e as DragEvent), true);
+    host.addEventListener("dragover", (e) => { if ((e as DragEvent).dataTransfer?.types?.includes("Files")) e.preventDefault(); }, true);
+    host.addEventListener("keydown", (e) => {
+      const k = e as KeyboardEvent;
+      if (k.key === "Enter" && (k.metaKey || k.ctrlKey) && !k.isComposing) { k.preventDefault(); k.stopPropagation(); void this.saveAndClose(); }
+    }, true);
   }
 
   // ---- images ---------------------------------------------------------------
@@ -130,6 +174,7 @@ export class QueueItemModal extends Modal {
     // A screenshot or copied image has no text with it; copied text that happens to carry an image is pasted as text.
     if (!images.length || hasText) return;
     e.preventDefault();
+    e.stopPropagation();
     for (const img of images) {
       const f = img.getAsFile();
       if (f) await this.insertImage(f, img.type);
@@ -140,6 +185,7 @@ export class QueueItemModal extends Modal {
     const files = [...(e.dataTransfer?.files ?? [])].filter((f) => f.type.startsWith("image/"));
     if (!files.length) return;
     e.preventDefault();
+    e.stopPropagation();
     for (const f of files) await this.insertImage(f, f.type);
   }
 
@@ -152,6 +198,11 @@ export class QueueItemModal extends Modal {
       const saved = await this.app.vault.createBinary(path, await file.arrayBuffer());
       let link = this.app.fileManager.generateMarkdownLink(saved, this.file.path);
       if (!link.startsWith("!")) link = "!" + link;
+      if (this.editor) {
+        this.editor.insertAtCursor(link);
+        this.syncBody();
+        return;
+      }
       const a = this.area;
       const start = a.selectionStart ?? a.value.length;
       const end = a.selectionEnd ?? start;
@@ -166,6 +217,7 @@ export class QueueItemModal extends Modal {
   // ---- saving -----------------------------------------------------------------
 
   private async save(): Promise<void> {
+    this.syncBody();
     if (this.snapshot() === this.initial || this.saving) return;
     this.saving = true;
     try {
@@ -186,6 +238,8 @@ export class QueueItemModal extends Modal {
   onClose(): void {
     // Closing with the X or Escape saves too, so nothing typed is lost.
     void this.save();
+    this.editor?.destroy();
+    this.editor = null;
     this.renderer.unload();
     this.contentEl.empty();
   }

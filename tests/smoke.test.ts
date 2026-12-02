@@ -673,6 +673,119 @@ describe("plugin smoke test", () => {
     expect(names()).toHaveLength(6);
   });
 
+  // ------------------------------------------------ Obsidian's own editor in the Queue pop-up
+
+  // A stand-in for Obsidian's internal editor classes, shaped the way the plugin finds them.
+  const fakeEditorRegistry = (mode: "ok" | "throw" | "noget" | "mismatch") => {
+    const made: any[] = [];
+    let tempUnloads = 0;
+    class Scrollable {
+      value = ""; destroyed = false; focused = false; editor: any; containerEl: any;
+      constructor(public app?: any, container?: any, public owner?: any) {
+        if (mode === "throw" && owner) throw new Error("boom");
+        this.containerEl = container;
+        this.editor = { replaceSelection: (t: string) => { this.value += t; this.onUpdate({}, true); }, focus: () => { this.focused = true; } };
+        if (owner) made.push(this);
+      }
+      get() { return mode === "mismatch" ? this.value + "!" : this.value; }
+      set(v: string) { this.value = v; }
+      onUpdate(_u: unknown, _changed: boolean) {}
+      destroy() { this.destroyed = true; }
+      type(t: string) { this.value += t; this.onUpdate({}, true); }
+    }
+    if (mode === "noget") delete (Scrollable.prototype as any).get;
+    class WidgetEdit extends Scrollable {}
+    const md = () => ({ editable: false, editMode: null as any, load() {}, showEditor() { this.editMode = new WidgetEdit(); }, unload() { tempUnloads++; } });
+    return { registry: { embedByExtension: { md } }, made, tempUnloads: () => tempUnloads };
+  };
+  const openItem = async (title: string, body: string) => {
+    const f = (await ctx.plugin.createQueueItem(title, "Inbox", body))!;
+    const m = new QueueItemModal(ctx.app, ctx.plugin, f as any);
+    m.open();
+    await wait();
+    return { f, m, fx: ctx.files.get(f.path)! };
+  };
+  const usingTextBox = (m: any) => !!m.contentEl.querySelector("textarea.pd-queue-body") && !m.contentEl.querySelector(".pd-queue-editor");
+
+  it("uses Obsidian's own editor when it is available: no text box, no preview tabs, the note body is in it", async () => {
+    const fake = fakeEditorRegistry("ok");
+    ctx.app.embedRegistry = fake.registry;
+    const { m, fx } = await openItem("Live editor item", "hello **world**");
+    expect(m.contentEl.querySelector(".pd-queue-editor")).toBeTruthy();
+    expect(m.contentEl.querySelector("textarea")).toBeNull();
+    expect(m.contentEl.querySelector(".pd-queue-tabs")).toBeNull();
+    expect(fake.made).toHaveLength(1);
+    expect(fake.made[0].value.trim()).toBe("hello **world**"); // the note's own body
+    expect(fake.tempUnloads()).toBe(1); // the temporary embed used to find the editor is cleaned up
+
+    fake.made[0].type(" and more"); // typing in the editor
+    m.close(); // closing saves
+    await wait(50);
+    expect(fx.content).toMatch(/hello \*\*world\*\*\n and more\n$/);
+    expect(fake.made[0].destroyed).toBe(true);
+    delete ctx.app.embedRegistry;
+  });
+
+  it("image paste and drop go to the right place with the real editor, and Ctrl/Cmd+Enter saves", async () => {
+    const fake = fakeEditorRegistry("ok");
+    ctx.app.embedRegistry = fake.registry;
+    const { m, fx } = await openItem("Live editor images", "note");
+    const host = m.contentEl.querySelector(".pd-queue-editor") as HTMLElement;
+    const png = { kind: "file", type: "image/png", getAsFile: () => ({ arrayBuffer: async () => new ArrayBuffer(8) }) };
+    const ev = fire(host, "paste", { clipboardData: { items: [png], getData: () => "" } });
+    await wait(50);
+    expect(ev.defaultPrevented).toBe(true); // the editor never sees it
+    expect(fake.made[0].value).toMatch(/!\[\[Pasted image \d{14}\.png\]\]$/);
+    // Pasted text is left to the editor.
+    expect(fire(host, "paste", { clipboardData: { items: [png], getData: () => "text" } }).defaultPrevented).toBe(false);
+
+    const key = new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true, cancelable: true });
+    host.dispatchEvent(key);
+    await wait(50);
+    expect(key.defaultPrevented).toBe(true);
+    expect(fx.content).toMatch(/!\[\[Pasted image \d{14}\.png\]\]\n$/);
+    expect(fake.made[0].destroyed).toBe(true);
+    delete ctx.app.embedRegistry;
+  });
+
+  it("falls back to the text box, with everything working, if anything about the editor is wrong", async () => {
+    const warn = console.warn; console.warn = () => {};
+    try {
+      for (const mode of ["throw", "noget", "mismatch"] as const) {
+        const fake = fakeEditorRegistry(mode);
+        ctx.app.embedRegistry = fake.registry;
+        const { m, fx } = await openItem(`Fallback ${mode}`, "plain");
+        expect(usingTextBox(m), mode).toBe(true);
+        expect(m.contentEl.querySelector(".pd-queue-tabs"), mode).toBeTruthy(); // the Write / Preview toggle is back
+        expect(m.contentEl.querySelector(".pd-queue-fallback")!.textContent, mode).toContain("couldn't be used"); // and it says why
+        const area = m.contentEl.querySelector("textarea") as HTMLTextAreaElement;
+        expect(area.value.trim()).toBe("plain");
+        area.value = `typed in the ${mode} fallback`; fire(area, "input");
+        m.close();
+        await wait(50);
+        expect(fx.content, mode).toContain(`typed in the ${mode} fallback`);
+        // The half-built editor was cleaned up.
+        if (mode !== "noget") expect(fake.made.every((e: any) => e.destroyed), mode).toBe(true);
+        delete ctx.app.embedRegistry;
+      }
+      // No internals at all (a different Obsidian): the text box.
+      const none = await openItem("Fallback none", "plain");
+      expect(usingTextBox(none.m)).toBe(true);
+      none.m.close(); await wait(20);
+      // Switched off in settings: the text box even when the editor is available.
+      ctx.app.embedRegistry = fakeEditorRegistry("ok").registry;
+      ctx.plugin.settings.queueLiveEditor = false;
+      const off = await openItem("Fallback off", "plain");
+      expect(usingTextBox(off.m)).toBe(true);
+      expect(off.m.contentEl.querySelector(".pd-queue-fallback")).toBeNull(); // switched off on purpose: no apology
+      off.m.close(); await wait(20);
+    } finally {
+      console.warn = warn;
+      ctx.plugin.settings.queueLiveEditor = true;
+      delete ctx.app.embedRegistry;
+    }
+  });
+
   it("Home has no top button bar, and exactly the seven shortcut buttons under the date, in order", async () => {
     const v = await render(ctx.plugin, ctx.app, "personal-dashboard-home");
     expect(v.contentEl.querySelector(".pd-nav")).toBeNull();

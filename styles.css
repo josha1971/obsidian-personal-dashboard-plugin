@@ -353,3 +353,8 @@
 .pd-effort-btn .pd-tab-count { margin-left: 2px; }
 .pd-queue-group { margin-bottom: 14px; }
 .pd-queue-group .pd-group-head { margin: 6px 0 0; }
+
+/* Obsidian's own editor inside the Queue pop-up */
+.pd-queue-editor { min-height: 220px; max-height: 50vh; overflow: auto; border: 1px solid var(--background-modifier-border); border-radius: 6px; padding: 4px 8px; }
+.pd-queue-editor .cm-editor { min-height: 200px; }
+.pd-queue-editor .cm-scroller { overflow: visible; }
