@@ -2,7 +2,7 @@
 
 A rule-based dashboard for a mostly folderless vault. No AI, no network access. Everything it decides is a simple rule you can read in the code.
 
-Home has six shortcut buttons (Add Quick Thought, Log, Open Inbox, Queue, Logs, Look Back). Every other page has a Home button at the top. The remaining pages (Write, Search, Library, Garden, Review, Choose for me) are opened from the command palette, e.g. "Open Garden".
+Home has seven shortcut buttons (Today, Add Quick Thought, Log, Open Inbox, Queue, Logs, Look Back). Every other page has a Home button at the top. The remaining pages (Write, Search, Library, Garden, Review, Choose for me) are opened from the command palette, e.g. "Open Garden".
 
 | Page | What it does |
 | --- | --- |
@@ -17,6 +17,8 @@ Home has six shortcut buttons (Add Quick Thought, Log, Open Inbox, Queue, Logs, 
 | **Review** | Your week in numbers and a three-question review saved as one new note. |
 | **Look back** | Letters to future you (they return on Home on the date you pick), a decision log with a look-back date and outcome, and **On this day**: notes created or last edited on today's date in earlier years. |
 | **Choose for me** | Dinner out, cook tonight, movie night, what to read... picked from your own ratings, or from things you saved but haven't tried. |
+
+**Today** opens your running daily log (set in settings) in a new tab. If the top-most day is not today, it first adds a new day at the top: a bold date heading like `# **Wednesday, December 2nd 2026**`, room to write, a "Notes touched this day" Dataview callout for that date, and three dividers, laid out like the days already in the log. It is created if the note does not exist, and there is an Undo.
 
 **The Add box** on Home adds what you type as a plain bullet at the top of your inbox note (your Random Notes), below any properties and a leading `# Title`.
 

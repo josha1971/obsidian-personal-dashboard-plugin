@@ -49,6 +49,7 @@ export class HomeView extends DashView {
 
     // Shortcuts
     const bar = el.createDiv({ cls: "pd-actions" });
+    iconButton(bar, "calendar-days", "Today", () => void this.plugin.openToday());
     iconButton(bar, "message-square-plus", "Add Quick Thought", () => this.plugin.openQuickThoughtModal());
     iconButton(bar, "plus", "Log", () => this.plugin.openLogModal(), "mod-cta");
     iconButton(bar, "inbox", "Open Inbox", () => void this.plugin.openInbox());

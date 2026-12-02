@@ -7,6 +7,7 @@ import { LogModal, QuickThoughtModal } from "../src/modals";
 import { readInbox } from "../src/store";
 import { QueueItemModal } from "../src/queueModal";
 import { DashboardSettingTab } from "../src/settings";
+import { buildDaySection } from "../src/dailylog";
 import { DecisionModal, LetterModal } from "../src/lookbackModals";
 
 installDomHelpers();
@@ -57,6 +58,7 @@ function makeApp() {
   const app: any = {
     files,
     opened: [] as string[],
+    openedState: [] as any[],
     vault: {
       getFiles: () => [...files.values()].map((x) => x.file),
       getMarkdownFiles: () => [...files.values()].map((x) => x.file).filter((f) => f.extension === "md"),
@@ -91,7 +93,7 @@ function makeApp() {
       processFrontMatter: async (f: TFile, fn: (fm: any) => void) => { const fx = files.get(f.path)!; fx.fm = fx.fm ?? {}; fn(fx.fm); },
       trashFile: async (f: TFile) => { files.delete(f.path); },
     },
-    workspace: { onLayoutReady: (cb: () => void) => cb(), getLeavesOfType: () => [], getLeaf: () => ({ openFile: async (f: TFile) => { app.opened.push(f.path); }, setViewState: async () => {} }), revealLeaf() {}, getActiveFile: () => null, on: () => ({}) },
+    workspace: { onLayoutReady: (cb: () => void) => cb(), getLeavesOfType: () => [], getLeaf: () => ({ openFile: async (f: TFile, st?: any) => { app.opened.push(f.path); app.openedState.push(st); }, setViewState: async () => {} }), revealLeaf() {}, getActiveFile: () => null, on: () => ({}) },
     commands: { executeCommandById: () => true },
     loadLocalStorage: () => null,
     saveLocalStorage: () => {},
@@ -119,6 +121,7 @@ async function setup() {
   const lastYear = new Date(new Date().getFullYear() - 1, new Date().getMonth(), new Date().getDate(), 12, 0);
   add("Anniversary note.md", "from a year ago " + "x".repeat(300), { created: isoDate(lastYear) + "T12:00:00" }, Math.round((Date.now() - lastYear.getTime()) / DAY));
   add("00. PRIMARY FOLDER/Wishlist.md", "- [ ] New lens ➕ 2026-01-05\n- [ ] Standing desk ➕ 2026-01-02\n- [x] Bought boots ✅ 2026-02-01\n");
+  add("00. PRIMARY FOLDER/Running Daily Log.md", buildDaySection(new Date(2026, 10, 2)) + "# **Saturday, October 17th 2026**\n- UFCU\n\t- working on QA\n\n\n---\n---\n---\n\n\n", { tags: "log" }, 10);
   add("Whiteboard.canvas", "{}");
   add("Categories/Books.md", "category page", { tags: "categories" });
   app.metadataCache.resolvedLinks = { "Pine & Plum.md": { "Plans/Autumn market stall.md": 1 }, "Taco Place.md": { "Plans/Autumn market stall.md": 1 } };
@@ -514,11 +517,87 @@ describe("plugin smoke test", () => {
     outside.fm = JSON.parse(copy);
   });
 
-  it("Home has no top button bar, and exactly the six shortcut buttons under the date", async () => {
+  // ---------------------------------------------------------------- Today (running daily log)
+
+  const LOG = "00. PRIMARY FOLDER/Running Daily Log.md";
+  const headingNow = () => {
+    const d = new Date();
+    const ord = (n: number) => (n % 100 >= 11 && n % 100 <= 13 ? `${n}th` : `${n}${({ 1: "st", 2: "nd", 3: "rd" } as any)[n % 10] ?? "th"}`);
+    const W = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const M = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    return `# **${W[d.getDay()]}, ${M[d.getMonth()]} ${ord(d.getDate())} ${d.getFullYear()}**`;
+  };
+  const todayBtn = (v: any) => [...v.contentEl.querySelectorAll(".pd-actions .pd-btn")].find((b: Element) => b.textContent === "Today") as HTMLElement;
+
+  it("Today adds a new day at the top of the running log when the top day is older, and opens it there in a new tab", async () => {
+    const fx = ctx.files.get(LOG)!;
+    const before = fx.content;
+    expect(before).not.toContain(headingNow());
+    ctx.app.opened.length = 0; ctx.app.openedState.length = 0;
+    const v = await render(ctx.plugin, ctx.app, "personal-dashboard-home");
+    todayBtn(v).click();
+    await wait(50);
+    const lines = fx.content.split("\n");
+    expect(lines[0]).toBe("");
+    expect(lines[1]).toBe(headingNow());
+    expect(fx.content.endsWith(before)).toBe(true); // everything that was there is still there, below
+    expect(fx.content.slice(0, fx.content.length - before.length)).toBe(buildDaySection(new Date()));
+    expect(ctx.app.opened).toEqual([LOG]);
+    expect(ctx.app.openedState[0]).toEqual({ eState: { line: 1 } });
+  });
+
+  it("Today does not add a second day when today is already on top, and still opens the log", async () => {
+    const fx = ctx.files.get(LOG)!;
+    const once = fx.content;
+    ctx.app.opened.length = 0;
+    await ctx.plugin.openToday();
+    await ctx.plugin.openToday();
+    expect(fx.content).toBe(once);
+    expect(fx.content.split(headingNow()).length - 1).toBe(1);
+    expect(ctx.app.opened).toEqual([LOG, LOG]);
+  });
+
+  it("Undo takes the added day out again and leaves the rest untouched", async () => {
+    const fx = ctx.files.get(LOG)!;
+    const withToday = fx.content;
+    const original = withToday.slice(buildDaySection(new Date()).length);
+    fx.content = original; // pretend it is a new day again
+    Notice.lastFragment = null;
+    await ctx.plugin.openToday();
+    expect(fx.content).toBe(withToday);
+    (Notice.lastFragment!.querySelector(".pd-undo") as HTMLElement).click();
+    await wait(30);
+    expect(fx.content).toBe(original);
+  });
+
+  it("Today uses whichever note is chosen in settings, and creates it if it is missing", async () => {
+    const was = ctx.plugin.settings.dailyLogPath;
+    const oldLogBefore = ctx.files.get(LOG)!.content;
+    ctx.plugin.settings.dailyLogPath = "Logs 2027/Running Daily Log 2027.md";
+    ctx.app.opened.length = 0;
+    await ctx.plugin.openToday();
+    const fx = ctx.files.get("Logs 2027/Running Daily Log 2027.md")!;
+    expect(fx.content).toBe(buildDaySection(new Date()));
+    expect(ctx.app.opened).toEqual(["Logs 2027/Running Daily Log 2027.md"]);
+    expect(ctx.files.get(LOG)!.content).toBe(oldLogBefore); // the old log is left alone
+    ctx.plugin.settings.dailyLogPath = was;
+  });
+
+  it("a log with frontmatter keeps it on top", async () => {
+    const was = ctx.plugin.settings.dailyLogPath;
+    ctx.add("Logs 2027/With properties.md", "---\ntags: log\n---\n" + buildDaySection(new Date(2026, 10, 2)), { tags: "log" });
+    ctx.plugin.settings.dailyLogPath = "Logs 2027/With properties.md";
+    await ctx.plugin.openToday();
+    const c = ctx.files.get("Logs 2027/With properties.md")!.content;
+    expect(c.startsWith("---\ntags: log\n---\n\n" + headingNow())).toBe(true);
+    ctx.plugin.settings.dailyLogPath = was;
+  });
+
+  it("Home has no top button bar, and exactly the seven shortcut buttons under the date, Today first", async () => {
     const v = await render(ctx.plugin, ctx.app, "personal-dashboard-home");
     expect(v.contentEl.querySelector(".pd-nav")).toBeNull();
     const bar = v.contentEl.querySelector(".pd-actions") as HTMLElement;
-    expect([...bar.querySelectorAll(".pd-btn")].map((b: Element) => b.textContent)).toEqual(["Add Quick Thought", "Log", "Open Inbox", "Queue", "Logs", "Look Back"]);
+    expect([...bar.querySelectorAll(".pd-btn")].map((b: Element) => b.textContent)).toEqual(["Today", "Add Quick Thought", "Log", "Open Inbox", "Queue", "Logs", "Look Back"]);
   });
 
   it("other pages have just a Home button at the top", async () => {

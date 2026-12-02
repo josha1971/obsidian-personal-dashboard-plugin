@@ -20,6 +20,8 @@ export interface DashboardSettings {
   decisionCategory: string;
   letterCategory: string;
   writeCategory: string;
+  /** The running daily log the Today button opens. Each day is added at the top. */
+  dailyLogPath: string;
   /** Where every Queue item (one note each) lives. Empty until the user picks one. */
   queueFolder: string;
   /** The Wishlist tab reads and writes only this note. Its todos are kept out of Tasks and the Todos tab. */
@@ -64,6 +66,7 @@ export const DEFAULT_SETTINGS: DashboardSettings = {
   letterCategory: "Letters",
   writeCategory: "Writing",
   clipboardCategory: "Clipboard",
+  dailyLogPath: "00. PRIMARY FOLDER/Running Daily Log.md",
   queueFolder: "",
   wishlistNotePath: "00. PRIMARY FOLDER/Wishlist.md",
   newNoteCategories: ["Work", "Journal", "Clipboard"],
@@ -87,14 +90,15 @@ export const HOME_SECTIONS: [string, string][] = [
   ["wishlist", "Wishlist tab"],
 ];
 
-/** Type-ahead for folder paths. */
-class FolderSuggest extends AbstractInputSuggest<string> {
-  constructor(app: App, private input: HTMLInputElement, private onPick: (path: string) => void) {
+/** Type-ahead for folder or note paths. */
+class PathSuggest extends AbstractInputSuggest<string> {
+  constructor(app: App, private input: HTMLInputElement, private kind: "folder" | "note", private onPick: (path: string) => void) {
     super(app, input);
   }
   getSuggestions(query: string): string[] {
     const q = query.toLowerCase();
-    return this.app.vault.getAllFolders(false).map((f) => f.path).filter((p) => p.toLowerCase().includes(q)).sort().slice(0, 50);
+    const all = this.kind === "folder" ? this.app.vault.getAllFolders(false).map((f) => f.path) : this.app.vault.getMarkdownFiles().map((f) => f.path);
+    return all.filter((p) => p.toLowerCase().includes(q)).sort().slice(0, 50);
   }
   renderSuggestion(path: string, el: HTMLElement): void {
     el.setText(path);
@@ -119,13 +123,22 @@ export class DashboardSettingTab extends PluginSettingTab {
       await this.plugin.saveSettings();
     };
 
+    new Setting(containerEl).setName("Daily log").setHeading();
+    new Setting(containerEl)
+      .setName("Running daily log note")
+      .setDesc("The Today button on Home opens this note in a new tab. If its top-most day is not today, a new day is added at the top, laid out like the days already in it. Change this when you start a new log. It is created if it does not exist.")
+      .addText((t) => {
+        t.setPlaceholder("Pick a note").setValue(s.dailyLogPath).onChange(async (v) => { s.dailyLogPath = v.trim() || DEFAULT_SETTINGS.dailyLogPath; await save(); });
+        new PathSuggest(this.app, t.inputEl, "note", async (path) => { s.dailyLogPath = path; await save(); });
+      });
+
     new Setting(containerEl).setName("Queue").setHeading();
     new Setting(containerEl)
       .setName("Queue folder")
       .setDesc("Required to use the Queue. Every Queue item is its own note in this folder, with created, modified, status, effort and completed properties. The folder is created for you if it doesn't exist yet.")
       .addText((t) => {
         t.setPlaceholder("Pick a folder").setValue(s.queueFolder).onChange(async (v) => { s.queueFolder = v.trim().replace(/^\/+|\/+$/g, ""); await save(); });
-        new FolderSuggest(this.app, t.inputEl, async (path) => { s.queueFolder = path; await save(); });
+        new PathSuggest(this.app, t.inputEl, "folder", async (path) => { s.queueFolder = path; await save(); });
       });
 
     new Setting(containerEl).setName("Capture").setHeading();

@@ -365,3 +365,63 @@ describe("queue", () => {
     expect(inFolder("a.md", "")).toBe(false);
   });
 });
+
+import { addTodaySection, buildDaySection, dayHeading, ordinal, topHeading } from "../src/dailylog";
+describe("running daily log", () => {
+  it("writes dates the way the log does", () => {
+    expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 24, 30, 31].map(ordinal)).toEqual(["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd", "24th", "30th", "31st"]);
+    expect(dayHeading(new Date(2026, 11, 2))).toBe("Wednesday, December 2nd 2026");
+    expect(dayHeading(new Date(2026, 9, 17))).toBe("Saturday, October 17th 2026");
+  });
+
+  // The two newest days in the real log, untouched, copied byte for byte.
+  const REAL = [
+    "", "# **Wednesday, December 2nd 2026**", "", "", "", "> [!meta]+ Notes touched this day", "> ```dataview",
+    '> List FROM "" WHERE file.mday = date("2026-12-02") AND file.path != this.file.path SORT file.mtime asc', "> ```", "", "", "---", "---", "---", "", "", "",
+  ].join("\n");
+
+  it("builds a day exactly like the ones already in the log", () => {
+    expect(buildDaySection(new Date(2026, 11, 2))).toBe(REAL);
+  });
+
+  it("puts the new day on top, with the same spacing between days as the log has", () => {
+    const old = buildDaySection(new Date(2026, 10, 2));
+    const r = addTodaySection(old, new Date(2026, 11, 2));
+    expect(r.added).toBe(true);
+    expect(r.text).toBe(REAL + old);
+    // Three blank lines between the dividers and the next heading, as in the real file.
+    expect(r.text).toContain("---\n---\n---\n\n\n\n# **Monday, November 2nd 2026**");
+    expect(r.text.split("\n")[r.line]).toBe("# **Wednesday, December 2nd 2026**");
+  });
+
+  it("does nothing when the top day already is today, and never adds a second one", () => {
+    const first = addTodaySection(buildDaySection(new Date(2026, 10, 2)), new Date(2026, 11, 2));
+    const again = addTodaySection(first.text, new Date(2026, 11, 2));
+    expect(again).toMatchObject({ added: false, text: first.text });
+    expect(again.text.split("\n")[again.line]).toBe("# **Wednesday, December 2nd 2026**");
+  });
+
+  it("adds a new day when the top one is from an earlier day, even if today is further down", () => {
+    const data = buildDaySection(new Date(2026, 10, 2)) + buildDaySection(new Date(2026, 11, 2));
+    expect(addTodaySection(data, new Date(2026, 11, 2)).added).toBe(true);
+  });
+
+  it("reads the top day with or without the bold of the older layout", () => {
+    expect(topHeading("# **Friday, January 9th 2026**\nx")?.text).toBe("Friday, January 9th 2026");
+    expect(topHeading("\n\n# Friday, January 9th 2026\nx")).toEqual({ text: "Friday, January 9th 2026", line: 2 });
+    expect(topHeading("# Running Daily Log\nnotes")).toBeUndefined();
+    expect(topHeading("")).toBeUndefined();
+  });
+
+  it("handles an empty note, a title above the days, and frontmatter", () => {
+    const day = new Date(2027, 0, 3);
+    expect(addTodaySection("", day).text).toBe(buildDaySection(day));
+    // Frontmatter stays first.
+    const fm = "---\ntags: log\n---\n";
+    const r = addTodaySection(fm, day);
+    expect(r.text.startsWith(fm + "\n# **Sunday, January 3rd 2027**")).toBe(true);
+    expect(r.text.split("\n")[r.line]).toBe("# **Sunday, January 3rd 2027**");
+    // A day below the frontmatter is found as the top day.
+    expect(addTodaySection(r.text, day).added).toBe(false);
+  });
+});

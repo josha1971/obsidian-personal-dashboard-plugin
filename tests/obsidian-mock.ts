@@ -37,7 +37,11 @@ export function installDomHelpers(): void {
 
 export class Notice {
   static messages: string[] = [];
-  constructor(msg: string | DocumentFragment) { Notice.messages.push(typeof msg === "string" ? msg : msg.textContent ?? ""); }
+  static lastFragment: DocumentFragment | null = null;
+  constructor(msg: string | DocumentFragment) {
+    Notice.messages.push(typeof msg === "string" ? msg : msg.textContent ?? "");
+    Notice.lastFragment = typeof msg === "string" ? null : msg;
+  }
   hide() {}
 }
 

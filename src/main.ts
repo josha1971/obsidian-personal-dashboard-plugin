@@ -15,7 +15,7 @@ import { QueueView } from "./views/queueView";
 import { QueueItemModal } from "./queueModal";
 import { LogsView } from "./views/logsView";
 import { CaptureModal, LogModal, QuickThoughtModal } from "./modals";
-import { CatNote, FavoriteItem, LogEntry, QueueItem, TaskItem, collectQueue, appendLine, appendToPath, collectFavorites, collectLogs, isExcluded, linkTarget, noteDate, notesInCategory, collectTasks, createUniqueNote, inboxFile, removeLine } from "./store";
+import { CatNote, FavoriteItem, LogEntry, QueueItem, TaskItem, collectQueue, appendLine, appendToPath, collectFavorites, collectLogs, isExcluded, linkTarget, noteDate, notesInCategory, collectTasks, createUniqueNote, ensureFolder, inboxFile, removeLine } from "./store";
 import { toggleLine } from "./tasks";
 import { buildQuickNote, buildQuickThought } from "./notes";
 import { LogType } from "./logs";
@@ -24,6 +24,7 @@ import { isFlagged } from "./favorites";
 import { DecisionModal, LetterModal, LookBackModal } from "./lookbackModals";
 import { Outcome, lookBackSection } from "./lookback";
 import { isoDate, isoDateTime } from "./dates";
+import { addTodaySection, buildDaySection } from "./dailylog";
 import { Status, applyStatus, bodyOf, buildQueueNote, dateMs, hashText, inFolder, normalizeStatus, parseEffort, replaceBody, withoutModified } from "./queue";
 import { safeFileName } from "./logs";
 import { DayItem, onThisDay } from "./onthisday";
@@ -71,6 +72,7 @@ export default class DashboardPlugin extends Plugin {
         return true;
       },
     });
+    this.addCommand({ id: "open-today", name: "Today (open the running daily log)", callback: () => void this.openToday() });
     this.addCommand({ id: "add-quick-thought", name: "Add Quick Thought", callback: () => this.openQuickThoughtModal() });
     this.addCommand({ id: "see-quick-thoughts", name: "See all Quick Thoughts", callback: () => void this.openAllQuickThoughts() });
     this.addCommand({ id: "quick-capture", name: "Quick capture", callback: () => this.openCaptureModal() });
@@ -495,6 +497,51 @@ export default class DashboardPlugin extends Plugin {
     } catch (e) {
       new Notice(`Could not add it: ${(e as Error).message}`);
       return false;
+    }
+  }
+
+  // ---- Running daily log -------------------------------------------------------
+
+  /**
+   * Opens the running daily log in a new tab, at today's day. If the top-most day is not today, a
+   * new day is added at the top first (with Undo). If the note does not exist yet it is created.
+   */
+  async openToday(): Promise<void> {
+    const path = normalizePath(this.settings.dailyLogPath);
+    const now = new Date();
+    try {
+      const found = this.app.vault.getAbstractFileByPath(path);
+      if (!(found instanceof TFile)) {
+        const folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+        await ensureFolder(this.app, folder);
+        const created = await this.app.vault.create(path, buildDaySection(now));
+        new Notice(`Created ${path} with today's day.`);
+        await this.openFile(created, 1);
+        return;
+      }
+      const file: TFile = found;
+      let result = addTodaySection("", now);
+      await this.app.vault.process(file, (data) => {
+        result = addTodaySection(data, now);
+        return result.text;
+      });
+      if (result.added) {
+        const note = file;
+        const inserted = result.section;
+        undoNotice(`Added today to ${note.basename}.`, async () => {
+          let removed = false;
+          await this.app.vault.process(note, (data) => {
+            const at = data.indexOf(inserted);
+            if (at < 0) return data;
+            removed = true;
+            return data.slice(0, at) + data.slice(at + inserted.length);
+          });
+          if (!removed) throw new Error("the note has changed since");
+        });
+      }
+      await this.openFile(file, result.line);
+    } catch (e) {
+      new Notice(`Could not open the daily log: ${(e as Error).message}`);
     }
   }
 
