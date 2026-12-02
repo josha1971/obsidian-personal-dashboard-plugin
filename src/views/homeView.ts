@@ -49,13 +49,13 @@ export class HomeView extends DashView {
 
     // Shortcuts
     const bar = el.createDiv({ cls: "pd-actions" });
-    iconButton(bar, "calendar-days", "Today", () => void this.plugin.openToday());
-    iconButton(bar, "message-square-plus", "Add Quick Thought", () => this.plugin.openQuickThoughtModal());
-    iconButton(bar, "plus", "Log", () => this.plugin.openLogModal(), "mod-cta");
-    iconButton(bar, "inbox", "Open Inbox", () => void this.plugin.openInbox());
+    iconButton(bar, "calendar-days", "Today", () => void this.plugin.openToday(), "pd-btn-today");
     iconButton(bar, "list-todo", "Queue", () => void this.plugin.navigate(this.leaf, "queue"));
+    iconButton(bar, "message-square-plus", "Add Quick Thought", () => this.plugin.openQuickThoughtModal());
+    iconButton(bar, "inbox", "Open Inbox", () => void this.plugin.openInbox());
     iconButton(bar, "book-open", "Logs", () => void this.plugin.navigate(this.leaf, "logs"));
     iconButton(bar, "history", "Look Back", () => void this.plugin.navigate(this.leaf, "lookback"));
+    iconButton(bar, "plus", "Log", () => this.plugin.openLogModal(), "mod-cta pd-btn-right");
 
     // Favorites sit right under the buttons
     if (this.shown("favorites")) this.renderFavorites(el);

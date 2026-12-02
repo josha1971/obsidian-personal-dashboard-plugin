@@ -593,11 +593,15 @@ describe("plugin smoke test", () => {
     ctx.plugin.settings.dailyLogPath = was;
   });
 
-  it("Home has no top button bar, and exactly the seven shortcut buttons under the date, Today first", async () => {
+  it("Home has no top button bar, and exactly the seven shortcut buttons under the date, in order", async () => {
     const v = await render(ctx.plugin, ctx.app, "personal-dashboard-home");
     expect(v.contentEl.querySelector(".pd-nav")).toBeNull();
     const bar = v.contentEl.querySelector(".pd-actions") as HTMLElement;
-    expect([...bar.querySelectorAll(".pd-btn")].map((b: Element) => b.textContent)).toEqual(["Today", "Add Quick Thought", "Log", "Open Inbox", "Queue", "Logs", "Look Back"]);
+    const btns = [...bar.querySelectorAll(".pd-btn")] as HTMLElement[];
+    expect(btns[0].classList.contains("pd-btn-today")).toBe(true); // the yellow one
+    expect(btns[btns.length - 1].classList.contains("pd-btn-right")).toBe(true); // + Log, far right
+    expect(btns.filter((b) => b.classList.contains("pd-btn-today") || b.classList.contains("pd-btn-right"))).toHaveLength(2);
+    expect(btns.map((b) => b.textContent)).toEqual(["Today", "Queue", "Add Quick Thought", "Open Inbox", "Logs", "Look Back", "Log"]);
   });
 
   it("other pages have just a Home button at the top", async () => {

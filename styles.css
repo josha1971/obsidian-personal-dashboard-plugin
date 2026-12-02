@@ -320,3 +320,8 @@
 .pd-queue-title { font-size: 1.7em; line-height: 1.2; }
 .pd-queue-main .pd-todo-add { margin: 0 0 20px; }
 .pd-queue-list .pd-queue-item { padding: 12px 10px; }
+
+/* Home buttons: Today is yellow, and + Log sits at the far right */
+.pd-view button.pd-btn-today { background: #f4cf4a; border-color: #d9b02a; color: #3d3000; }
+.pd-view button.pd-btn-today:hover { background: #f8da6a; }
+.pd-actions .pd-btn-right { margin-left: auto; }
