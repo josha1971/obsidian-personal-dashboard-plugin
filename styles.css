@@ -346,3 +346,10 @@
   .pd-queue-list .pd-queue-item, .pd-lists .pd-task { padding-top: 14px; padding-bottom: 14px; }
   .pd-tab, .pd-pick, .pd-seg-btn, .pd-num { min-height: 36px; }
 }
+
+/* Queue effort filter */
+.pd-effort-filter { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: -8px 0 18px; }
+.pd-effort-btn { min-width: 40px; justify-content: center; }
+.pd-effort-btn .pd-tab-count { margin-left: 2px; }
+.pd-queue-group { margin-bottom: 14px; }
+.pd-queue-group .pd-group-head { margin: 6px 0 0; }

@@ -25,7 +25,7 @@ import { DecisionModal, LetterModal, LookBackModal } from "./lookbackModals";
 import { Outcome, lookBackSection } from "./lookback";
 import { isoDate, isoDateTime } from "./dates";
 import { addTodaySection, buildDaySection } from "./dailylog";
-import { Status, applyStatus, bodyOf, buildQueueNote, dateMs, hashText, inFolder, normalizeStatus, parseEffort, replaceBody, withoutModified } from "./queue";
+import { Status, applyStatus, parseQueueInput, bodyOf, buildQueueNote, dateMs, hashText, inFolder, normalizeStatus, parseEffort, replaceBody, withoutModified } from "./queue";
 import { safeFileName } from "./logs";
 import { DayItem, onThisDay } from "./onthisday";
 import { GardenCandidate, pickGarden } from "./garden";
@@ -583,8 +583,21 @@ export default class DashboardPlugin extends Plugin {
     }
   }
 
+  /**
+   * Adds an item from what was typed in an "Add to Queue" box, understanding `!1` to `!5` as the
+   * effort ("Continue with downsizing !5"). Returns the new note, or null if nothing was added.
+   */
+  async addQueueFromText(text: string, status: Status): Promise<TFile | null> {
+    const { title, effort } = parseQueueInput(text);
+    if (!title) {
+      if (text.trim()) new Notice("Add a title as well as the effort, for example: Call Sam !3");
+      return null;
+    }
+    return this.createQueueItem(title, status, "", effort);
+  }
+
   /** Adds a new item (a new note) to the Queue with the given status. */
-  async createQueueItem(title: string, status: Status, body = ""): Promise<TFile | null> {
+  async createQueueItem(title: string, status: Status, body = "", effort?: number): Promise<TFile | null> {
     const folder = this.queueFolder();
     if (!folder) {
       new Notice("Choose a Queue folder in the plugin settings first.");
@@ -592,11 +605,11 @@ export default class DashboardPlugin extends Plugin {
     }
     if (!title.trim()) return null;
     try {
-      const n = buildQueueNote({ title: title.trim().replace(/\s+/g, " "), status, body }, new Date());
+      const n = buildQueueNote({ title: title.trim().replace(/\s+/g, " "), status, body, effort }, new Date());
       const file = await createUniqueNote(this.app, folder, n.filename, n.content);
       await this.rememberQueueNote(file);
       await this.waitForProperties(file);
-      undoNotice(`Added "${file.basename}" to ${status}.`, async () => { await this.app.fileManager.trashFile(file); });
+      undoNotice(`Added "${file.basename}" to ${status}${effort ? ` (effort ${effort})` : ""}.`, async () => { await this.app.fileManager.trashFile(file); });
       return file;
     } catch (e) {
       new Notice(`Could not add the item: ${(e as Error).message}`);

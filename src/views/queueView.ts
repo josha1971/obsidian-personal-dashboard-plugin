@@ -65,6 +65,8 @@ export class QueueView extends DashView {
   private status: Status = "Inbox";
   private addDraft = "";
   private refocusAdd = false;
+  /** The effort levels switched on in the filter. Kept while you move between statuses. */
+  private efforts = new Set<number>();
 
   constructor(leaf: WorkspaceLeaf, plugin: DashboardPlugin) { super(leaf, plugin); }
   getViewType() { return VIEW_QUEUE; }
@@ -117,20 +119,21 @@ export class QueueView extends DashView {
     const main = layout.createDiv({ cls: "pd-queue-main" });
     const top = main.createDiv({ cls: "pd-queue-top" });
     top.createEl("h2", { text: this.status, cls: "pd-queue-title" });
-    const list = sortQueue(items.filter((i) => i.status === this.status), this.status);
-    top.createSpan({ text: `${list.length} ${list.length === 1 ? "item" : "items"}`, cls: "pd-muted" });
+    const all = sortQueue(items.filter((i) => i.status === this.status), this.status);
+    const list = this.efforts.size ? all.filter((i) => i.effort !== undefined && this.efforts.has(i.effort)) : all;
+    top.createSpan({ text: this.efforts.size ? `${list.length} of ${all.length} items` : `${all.length} ${all.length === 1 ? "item" : "items"}`, cls: "pd-muted" });
 
     const add = main.createDiv({ cls: "pd-todo-add" });
     const input = add.createEl("input", { type: "text", cls: "pd-input", attr: { placeholder: `Add to ${this.status}` } });
     input.value = this.addDraft;
-    setTooltip(input, `Adds a new item with the status ${this.status} (Enter)`, { delay: 500 });
+    setTooltip(input, `Adds a new item with the status ${this.status} (Enter). Add !1 to !5 for the effort, e.g. Call Sam !3`, { delay: 500 });
     const btn = add.createEl("button", { text: "Add", cls: "pd-btn mod-cta" });
     const submit = async () => {
       const text = input.value;
       if (!text.trim()) return;
       this.addDraft = "";
       this.refocusAdd = true;
-      if (await this.plugin.createQueueItem(text, this.status)) input.value = "";
+      if (await this.plugin.addQueueFromText(text, this.status)) input.value = "";
       else { this.addDraft = text; this.refocusAdd = false; }
     };
     input.addEventListener("input", () => { this.addDraft = input.value; });
@@ -138,11 +141,48 @@ export class QueueView extends DashView {
     btn.addEventListener("click", () => void submit());
     if (this.refocusAdd) { this.refocusAdd = false; window.setTimeout(() => input.focus(), 30); }
 
+    // Effort filter: switch on any of 1 to 5 and the list shows only those, grouped by effort
+    const filter = main.createDiv({ cls: "pd-effort-filter" });
+    filter.createSpan({ text: "Effort", cls: "pd-muted" });
+    for (const n of [1, 2, 3, 4, 5]) {
+      const count = all.filter((i) => i.effort === n).length;
+      const b = filter.createEl("button", { cls: "pd-pick pd-effort-btn" });
+      b.createSpan({ text: String(n) });
+      if (count) b.createSpan({ text: String(count), cls: "pd-tab-count" });
+      b.toggleClass("is-active", this.efforts.has(n));
+      setTooltip(b, `Effort ${n}${n === 1 ? " (easiest)" : n === 5 ? " (hardest)" : ""}. Click more than one to show several`, { delay: 400 });
+      b.addEventListener("click", () => {
+        if (this.efforts.has(n)) this.efforts.delete(n); else this.efforts.add(n);
+        void this.refresh();
+      });
+    }
+    if (this.efforts.size) {
+      const clear = filter.createEl("button", { text: "Clear", cls: "pd-link" });
+      clear.addEventListener("click", () => { this.efforts.clear(); void this.refresh(); });
+    }
+
     const body = main.createDiv({ cls: "pd-queue-list" });
+    if (!list.length && this.efforts.size) {
+      body.createDiv({ cls: "pd-empty", text: `Nothing in ${this.status} with that effort.` });
+      return;
+    }
     if (!list.length) {
       body.createDiv({ cls: "pd-empty", text: this.status === "Inbox" ? "Your Inbox is empty. Add something above." : `Nothing in ${this.status}. Add something above, or drag an item onto ${this.status} in the list on the left.` });
       return;
     }
-    for (const it of list) renderQueueRow(body, it, this.plugin, { draggable: true });
+    if (!this.efforts.size) {
+      for (const it of list) renderQueueRow(body, it, this.plugin, { draggable: true });
+      return;
+    }
+    // Grouped by effort, easiest first
+    for (const n of [...this.efforts].sort((a, b) => a - b)) {
+      const group = list.filter((i) => i.effort === n);
+      if (!group.length) continue;
+      const g = body.createDiv({ cls: "pd-queue-group" });
+      const h = g.createDiv({ cls: "pd-group-head" });
+      h.createSpan({ text: `Effort ${n}`, cls: "pd-group-title" });
+      h.createSpan({ text: String(group.length), cls: "pd-muted" });
+      for (const it of group) renderQueueRow(g, it, this.plugin, { draggable: true });
+    }
   }
 }

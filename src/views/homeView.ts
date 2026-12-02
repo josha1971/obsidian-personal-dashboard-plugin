@@ -147,14 +147,14 @@ export class HomeView extends DashView {
     const row = extra.createDiv({ cls: "pd-todo-add" });
     const input = row.createEl("input", { type: "text", cls: "pd-input", attr: { placeholder: "Add to Queue Inbox" } });
     input.value = this.queueDraft;
-    setTooltip(input, "Adds a new item with the status Inbox (Enter)", { delay: 500 });
+    setTooltip(input, "Adds a new item with the status Inbox (Enter). Add !1 to !5 for the effort, e.g. Call Sam !3", { delay: 500 });
     const add = row.createEl("button", { text: "Add", cls: "pd-btn mod-cta" });
     const submit = async () => {
       const text = input.value;
       if (!text.trim()) return;
       this.queueDraft = "";
       this.refocusTodo = true;
-      if (await this.plugin.createQueueItem(text, "Inbox")) input.value = "";
+      if (await this.plugin.addQueueFromText(text, "Inbox")) input.value = "";
       else { this.queueDraft = text; this.refocusTodo = false; }
     };
     input.addEventListener("input", () => { this.queueDraft = input.value; });

@@ -301,7 +301,7 @@ describe("new note category buttons", () => {
   });
 });
 
-import { STATUSES, applyStatus, bodyOf, buildQueueNote, hashText, inFolder, normalizeStatus, parseEffort, replaceBody, sortQueue, withoutModified, dateMs } from "../src/queue";
+import { parseQueueInput, STATUSES, applyStatus, bodyOf, buildQueueNote, hashText, inFolder, normalizeStatus, parseEffort, replaceBody, sortQueue, withoutModified, dateMs } from "../src/queue";
 describe("queue", () => {
   const now = new Date(2026, 11, 2, 14, 30, 0);
   it("has the six statuses in order and reads them forgivingly", () => {
@@ -423,5 +423,27 @@ describe("running daily log", () => {
     expect(r.text.split("\n")[r.line]).toBe("# **Sunday, January 3rd 2027**");
     // A day below the frontmatter is found as the top day.
     expect(addTodaySection(r.text, day).added).toBe(false);
+  });
+});
+
+describe("effort in the add box", () => {
+  it("takes !1 to !5 out of the title and uses it as the effort", () => {
+    expect(parseQueueInput("Continue with downsizing !5")).toEqual({ title: "Continue with downsizing", effort: 5 });
+    expect(parseQueueInput("!2 Call Sam")).toEqual({ title: "Call Sam", effort: 2 });
+    expect(parseQueueInput("Fix the  !3  gutter")).toEqual({ title: "Fix the gutter", effort: 3 });
+    expect(parseQueueInput("  Plan the trip  ")).toEqual({ title: "Plan the trip", effort: undefined });
+  });
+  it("leaves anything that is not a clear effort alone", () => {
+    expect(parseQueueInput("Wow!5")).toEqual({ title: "Wow!5", effort: undefined });
+    expect(parseQueueInput("Great job!")).toEqual({ title: "Great job!", effort: undefined });
+    expect(parseQueueInput("Version !6")).toEqual({ title: "Version !6", effort: undefined });
+    expect(parseQueueInput("Rate it !0")).toEqual({ title: "Rate it !0", effort: undefined });
+    expect(parseQueueInput("Step !12 next")).toEqual({ title: "Step !12 next", effort: undefined });
+  });
+  it("only the first effort counts", () => {
+    expect(parseQueueInput("Mix !2 and !4")).toEqual({ title: "Mix and !4", effort: 2 });
+  });
+  it("an effort with no title leaves an empty title", () => {
+    expect(parseQueueInput("!5")).toEqual({ title: "", effort: 5 });
   });
 });

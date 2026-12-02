@@ -27,6 +27,24 @@ export function dateMs(v: unknown): number | undefined {
   return Number.isFinite(ms) ? ms : undefined;
 }
 
+/**
+ * Reads what was typed in an "Add to Queue" box. A standalone `!1` to `!5` is taken out of the
+ * title and becomes the effort: "Continue with downsizing !5" is the title "Continue with
+ * downsizing" with effort 5. Only the first one counts. Anything else with a ! is left alone
+ * (Wow!5, !6, Great job!).
+ */
+export function parseQueueInput(text: string): { title: string; effort?: number } {
+  let effort: number | undefined;
+  const title = text
+    .replace(/(^|\s)!([1-5])(?=\s|$)/, (_m, lead: string, n: string) => {
+      effort = Number(n);
+      return lead;
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+  return { title, effort };
+}
+
 export interface QueueBits {
   title: string;
   status: Status;

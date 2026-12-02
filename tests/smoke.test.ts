@@ -593,6 +593,86 @@ describe("plugin smoke test", () => {
     ctx.plugin.settings.dailyLogPath = was;
   });
 
+  it("typing !1 to !5 in any Queue add box sets the effort and keeps it out of the title", async () => {
+    const v = await render(ctx.plugin, ctx.app, "personal-dashboard-queue");
+    const input = v.contentEl.querySelector(".pd-queue-main .pd-todo-add input") as HTMLInputElement;
+    input.value = "Continue with downsizing !5";
+    fire(input, "keydown", { key: "Enter" });
+    await wait();
+    expect(ctx.files.has("Queue/Continue with downsizing.md")).toBe(true);
+    expect(qFile("Continue with downsizing").content).toContain("effort: 5");
+    expect(qFile("Continue with downsizing").content).not.toContain("!5");
+    expect(ctx.plugin.getQueue().find((i) => i.title === "Continue with downsizing")).toMatchObject({ effort: 5, status: "Inbox" });
+
+    // The Home quick add understands it too.
+    ctx.plugin.settings.homeTab = "queue";
+    const h2 = await render(ctx.plugin, ctx.app, "personal-dashboard-home");
+    const hin = listsBox(h2).querySelector(".pd-todo-add input") as HTMLInputElement;
+    hin.value = "!2 Water the plants";
+    fire(hin, "keydown", { key: "Enter" });
+    await wait();
+    expect(ctx.plugin.getQueue().find((i) => i.title === "Water the plants")).toMatchObject({ effort: 2, status: "Inbox" });
+    ctx.plugin.settings.homeTab = "recent";
+
+    // Not an effort: left in the title. Effort alone: nothing is added.
+    expect((await ctx.plugin.addQueueFromText("Wow!5 that was close", "Inbox"))!.basename).toBe("Wow!5 that was close");
+    const count = ctx.plugin.getQueue().length;
+    Notice.messages.length = 0;
+    expect(await ctx.plugin.addQueueFromText("!4", "Inbox")).toBeNull();
+    expect(ctx.plugin.getQueue().length).toBe(count);
+    expect(Notice.messages.join(" ")).toContain("Add a title");
+  });
+
+  it("the effort filter shows only the chosen efforts, grouped, and several can be on at once", async () => {
+    const mk = (name: string, effort: number | undefined, day: number) =>
+      ctx.add(`Queue/${name}.md`, "", { status: "Anyday", ...(effort ? { effort } : {}), created: `2026-10-${String(day).padStart(2, "0")}T09:00:00`, modified: `2026-10-${String(day).padStart(2, "0")}T09:00:00` }, 40);
+    mk("E1 older", 1, 1); mk("E1 newer", 1, 2); mk("E2 only", 2, 3); mk("E4 only", 4, 4); mk("E5 only", 5, 5); mk("No effort", undefined, 6);
+    ctx.plugin.invalidate();
+
+    const v = await render(ctx.plugin, ctx.app, "personal-dashboard-queue");
+    navBtn(v, "Anyday").click();
+    await wait();
+    const filterBtns = () => [...v.contentEl.querySelectorAll(".pd-effort-btn")] as HTMLElement[];
+    const names = () => queueRows(v).map((r) => r.querySelector(".pd-task-text")!.textContent);
+    const groups = () => [...v.contentEl.querySelectorAll(".pd-queue-group .pd-group-title")].map((e) => e.textContent);
+
+    // The five buttons sit between the add box and the list, with counts.
+    expect(filterBtns().map((b) => b.firstChild!.textContent)).toEqual(["1", "2", "3", "4", "5"]);
+    expect(filterBtns().map((b) => b.querySelector(".pd-tab-count")?.textContent ?? "")).toEqual(["2", "1", "", "1", "1"]);
+    const order = [...v.contentEl.querySelector(".pd-queue-main")!.children].map((c) => c.className.split(" ")[0]);
+    expect(order.indexOf("pd-todo-add")).toBeLessThan(order.indexOf("pd-effort-filter"));
+    expect(order.indexOf("pd-effort-filter")).toBeLessThan(order.indexOf("pd-queue-list"));
+
+    // Nothing on: everything, ungrouped.
+    expect(names()).toHaveLength(6);
+    expect(groups()).toEqual([]);
+
+    // Turn on 4 and 1 (in that order): the list is grouped easiest first, newest first within a group.
+    filterBtns()[3].click(); await wait();
+    filterBtns()[0].click(); await wait();
+    expect(groups()).toEqual(["Effort 1", "Effort 4"]);
+    expect(names()).toEqual(["E1 newer", "E1 older", "E4 only"]);
+    expect(v.contentEl.querySelector(".pd-queue-top")!.textContent).toContain("3 of 6 items");
+    expect(filterBtns()[0].classList.contains("is-active")).toBe(true);
+    expect(filterBtns()[1].classList.contains("is-active")).toBe(false);
+
+    // Turn one off, and add a third.
+    filterBtns()[0].click(); await wait();
+    filterBtns()[4].click(); await wait();
+    expect(groups()).toEqual(["Effort 4", "Effort 5"]);
+    expect(names()).toEqual(["E4 only", "E5 only"]);
+
+    // The filter stays on when you change status, and says so when nothing matches.
+    navBtn(v, "Completed").click(); await wait();
+    expect(v.contentEl.textContent).toContain("Nothing in Completed with that effort");
+
+    // Clear brings everything back.
+    ([...v.contentEl.querySelectorAll(".pd-effort-filter .pd-link")].find((b) => b.textContent === "Clear") as HTMLElement).click(); await wait();
+    expect(v.contentEl.querySelector(".pd-effort-filter .pd-link")).toBeNull();
+    navBtn(v, "Anyday").click(); await wait();
+    expect(names()).toHaveLength(6);
+  });
+
   it("Home has no top button bar, and exactly the seven shortcut buttons under the date, in order", async () => {
     const v = await render(ctx.plugin, ctx.app, "personal-dashboard-home");
     expect(v.contentEl.querySelector(".pd-nav")).toBeNull();
