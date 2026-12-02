@@ -325,3 +325,24 @@
 .pd-view button.pd-btn-today { background: #f4cf4a; border-color: #d9b02a; color: #3d3000; }
 .pd-view button.pd-btn-today:hover { background: #f8da6a; }
 .pd-actions .pd-btn-right { margin-left: auto; }
+
+/* Phones: the tabs and the Queue statuses are always fully visible, and nothing needs a sideways scroll */
+@media (max-width: 700px) {
+  .pd-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; flex: 1; min-width: 0; }
+  .pd-tab { justify-content: center; padding: 8px 6px; gap: 4px; white-space: nowrap; font-size: 13px; }
+  .pd-tab-count { padding: 0 5px; }
+  .pd-queue-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; overflow: visible; }
+  .pd-queue-nav-btn { white-space: normal; }
+  .pd-footer { flex-wrap: wrap; }
+  .pd-footer .pd-btn { white-space: nowrap; }
+}
+
+/* Touch screens: bigger things to tap */
+@media (pointer: coarse) {
+  .pd-check { width: 28px; height: 28px; }
+  .pd-star { width: 40px; height: 40px; }
+  .pd-table .pd-star { width: 30px; height: 30px; }
+  .pd-queue-nav-btn { padding-top: 12px; padding-bottom: 12px; }
+  .pd-queue-list .pd-queue-item, .pd-lists .pd-task { padding-top: 14px; padding-bottom: 14px; }
+  .pd-tab, .pd-pick, .pd-seg-btn, .pd-num { min-height: 36px; }
+}
