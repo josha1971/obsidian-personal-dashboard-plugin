@@ -184,6 +184,17 @@ export default class DashboardPlugin extends Plugin {
       this.settings.migrations = [...(this.settings.migrations ?? []), "cookbook-v1"];
       if (saved) await this.saveData(this.settings);
     }
+    // One-time: the Cookbook form gets a Notes box above Ingredients. Only added when it is not there, and only once, so taking it out later sticks.
+    if (!this.settings.migrations?.includes("cookbook-notes-v1")) {
+      const cooked = this.settings.logTypes.find((t) => t.id === "cooked");
+      const notes = DEFAULT_SETTINGS.logTypes.find((t) => t.id === "cooked")?.fields.find((f) => f.key === "notes");
+      if (cooked && notes && !cooked.fields.some((f) => f.key === "notes")) {
+        const at = cooked.fields.findIndex((f) => f.key === "ingredients");
+        cooked.fields.splice(at >= 0 ? at : cooked.fields.length, 0, JSON.parse(JSON.stringify(notes)));
+      }
+      this.settings.migrations = [...(this.settings.migrations ?? []), "cookbook-notes-v1"];
+      if (saved) await this.saveData(this.settings);
+    }
     if (this.settings.libraryState) Object.assign(this.libraryState, this.settings.libraryState);
   }
 

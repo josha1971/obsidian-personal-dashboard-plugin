@@ -107,6 +107,7 @@ export const DEFAULT_LOG_TYPES: LogType[] = [
     id: "cooked", label: "Cookbook", icon: "book-marked", category: "Recipes", nameLabel: "Recipe name",
     fields: [
       { key: "source", label: "Source link", kind: "text", placeholder: "https://...", hint: "Optional. Paste a link, like an Instagram post or a website" },
+      { key: "notes", label: "Notes", kind: "richtext", heading: "Notes", placeholder: "Anything worth remembering: tips, where it came from, what to change next time." },
       { key: "ingredients", label: "Ingredients", kind: "richtext", heading: "Ingredients", placeholder: "One per line. Use the Bullets button for a list." },
       { key: "instructions", label: "Instructions", kind: "richtext", heading: "Instructions", placeholder: "One step per line. Use the Numbered button for steps." },
     ],

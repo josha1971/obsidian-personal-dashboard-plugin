@@ -509,7 +509,7 @@ describe("cookbook note", () => {
   const opts = { now: today, categoryProperty: "category" };
   it("is the Cookbook, filed under Recipes, asking for a name, a link, ingredients and instructions", () => {
     expect(cookbook).toMatchObject({ label: "Cookbook", category: "Recipes", nameLabel: "Recipe name" });
-    expect(cookbook.fields.map((f) => [f.key, f.kind])).toEqual([["source", "text"], ["ingredients", "richtext"], ["instructions", "richtext"]]);
+    expect(cookbook.fields.map((f) => [f.key, f.kind])).toEqual([["source", "text"], ["notes", "richtext"], ["ingredients", "richtext"], ["instructions", "richtext"]]);
   });
   it("saves the link as a property and the lists in the note body under headings", () => {
     const n = buildLogNote(cookbook, "Pasta alla Vittorio", { source: "https://www.instagram.com/p/abc123/", ingredients: "- 200g pasta\n- 2 eggs", instructions: "1. Boil the pasta\n2. Mix with eggs" }, "", opts);
@@ -520,6 +520,14 @@ describe("cookbook note", () => {
         "## Ingredients", "", "- 200g pasta", "- 2 eggs", "", "## Instructions", "", "1. Boil the pasta", "2. Mix with eggs", "",
       ].join("\n"),
     );
+  });
+  it("puts Notes above the ingredients and instructions in the note itself", () => {
+    const n = buildLogNote(cookbook, "Pasta", { notes: "Best with **fresh** basil.\n\n- double the garlic", ingredients: "- pasta", instructions: "1. boil" }, "", opts);
+    expect(n.content).toBe(
+      ["---", "created: 2026-11-02T09:30:00", "category:", '  - "[[Recipes]]"', "---", "## Notes", "", "Best with **fresh** basil.", "", "- double the garlic", "", "## Ingredients", "", "- pasta", "", "## Instructions", "", "1. boil", ""].join("\n"),
+    );
+    // Just notes, nothing else: still fine.
+    expect(buildLogNote(cookbook, "Only notes", { notes: "A thought." }, "", opts).content).toContain("---\n## Notes\n\nA thought.\n");
   });
   it("leaves out sections and properties that are empty", () => {
     const n = buildLogNote(cookbook, "Toast", { source: "", ingredients: "   ", instructions: "Toast the bread." }, "", opts);

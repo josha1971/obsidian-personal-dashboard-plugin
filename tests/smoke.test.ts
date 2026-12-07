@@ -1139,7 +1139,7 @@ describe("plugin smoke test", () => {
     await first.onload();
     const cooked = first.settings.logTypes.find((t) => t.id === "cooked")!;
     expect(cooked).toMatchObject({ label: "Cookbook", nameLabel: "Recipe name" });
-    expect(cooked.fields.map((f) => f.key)).toEqual(["source", "ingredients", "instructions"]);
+    expect(cooked.fields.map((f) => f.key)).toEqual(["source", "notes", "ingredients", "instructions"]);
     expect(first.settings.logTypes.find((t) => t.id === "book")!.label).toBe("My books"); // untouched
     expect(first.settings.migrations).toContain("cookbook-v1");
     // Edited later in settings: kept, not replaced again.
@@ -1151,15 +1151,39 @@ describe("plugin smoke test", () => {
     expect(again.settings.logTypes.find((t) => t.id === "cooked")!.label).toBe("Recipe box");
   });
 
-  it("the Cookbook form is a name, a source link, and two list boxes, with no rating or date", async () => {
+  it("a saved Cookbook form from before the Notes box gets it, above the ingredients, once and without losing edits", async () => {
+    const { app } = makeApp();
+    const types = JSON.parse(JSON.stringify(ctx.plugin.settings.logTypes));
+    const cooked = types.find((t: any) => t.id === "cooked");
+    cooked.fields = cooked.fields.filter((f: any) => f.key !== "notes"); // the earlier Cookbook form
+    cooked.fields.find((f: any) => f.key === "ingredients").label = "What you need"; // a change the user made
+    cooked.label = "Recipe box";
+    const first = new DashboardPlugin(app, {} as any);
+    (first as any).store = { logTypes: types, migrations: ["cookbook-v1"] };
+    await first.onload();
+    const got = first.settings.logTypes.find((t) => t.id === "cooked")!;
+    expect(got.fields.map((f) => f.key)).toEqual(["source", "notes", "ingredients", "instructions"]);
+    expect(got.fields.find((f) => f.key === "ingredients")!.label).toBe("What you need"); // kept
+    expect(got.label).toBe("Recipe box"); // kept
+    expect(first.settings.migrations).toContain("cookbook-notes-v1");
+    // Taken out on purpose later: it stays out.
+    got.fields = got.fields.filter((f) => f.key !== "notes");
+    await first.saveSettings();
+    const again = new DashboardPlugin(app, {} as any);
+    (again as any).store = JSON.parse(JSON.stringify(first.settings));
+    await again.onload();
+    expect(again.settings.logTypes.find((t) => t.id === "cooked")!.fields.map((f) => f.key)).toEqual(["source", "ingredients", "instructions"]);
+  });
+
+  it("the Cookbook form is a name, a source link, and three rich boxes (notes, ingredients, instructions), with no rating or date", async () => {
     const m = new LogModal(ctx.app, ctx.plugin, "cooked");
     m.open();
     const labels = [...m.contentEl.querySelectorAll(".pd-field-label")].map((e) => e.textContent);
-    expect(labels).toEqual(["Recipe name", "Source link", "Ingredients", "Instructions"]);
+    expect(labels).toEqual(["Recipe name", "Source link", "Notes", "Ingredients", "Instructions"]);
     expect(m.contentEl.querySelector(".pd-num")).toBeNull(); // no rating buttons
     expect(m.contentEl.querySelector("input[type=date]")).toBeNull();
     expect((m.contentEl.querySelectorAll("input[type=text]")[1] as HTMLInputElement).placeholder).toBe("https://...");
-    expect(richBoxes(m)).toHaveLength(2);
+    expect(richBoxes(m)).toHaveLength(3);
     for (const box of richBoxes(m)) expect([...box.querySelectorAll(".pd-rich-btn")].map((b) => b.textContent)).toEqual(["Bullets", "Numbered"]);
     expect(m.contentEl.querySelector(".pd-type-label, .pd-typebtn.is-active")!.textContent).toBe("Cookbook");
     m.close();
@@ -1171,10 +1195,16 @@ describe("plugin smoke test", () => {
     const [name, source] = m.contentEl.querySelectorAll("input[type=text]") as any;
     name.value = "Nonna's Sunday Sauce"; fire(name, "input");
     source.value = "https://www.instagram.com/p/DemoPost1/"; fire(source, "input");
-    const [ingBox, insBox] = richBoxes(m);
+    const [notesBox, ingBox, insBox] = richBoxes(m);
+    const notesTa = notesBox.querySelector("textarea") as HTMLTextAreaElement;
     const ing = ingBox.querySelector("textarea") as HTMLTextAreaElement;
     const ins = insBox.querySelector("textarea") as HTMLTextAreaElement;
 
+    // The Notes box takes the same formatting, and lands above the ingredients in the note.
+    typeInto(notesTa, "Use San Marzano tomatoes\ncook low and slow");
+    selectAll(notesTa);
+    barBtn(notesBox, "Bullets").click();
+    expect(notesTa.value).toBe("- Use San Marzano tomatoes\n- cook low and slow");
     // Type three ingredients as plain lines, then press Bullets.
     typeInto(ing, "2 cans tomatoes\n1 onion\nsalt");
     selectAll(ing);
@@ -1215,7 +1245,9 @@ describe("plugin smoke test", () => {
     // The preview is the note as it will be saved, in the Cookbook folder.
     const preview = m.contentEl.querySelector(".pd-preview")!.textContent!;
     expect(preview).toContain("source: https://www.instagram.com/p/DemoPost1/");
-    expect(preview).toContain("## Ingredients\n\n- 2 cans tomatoes\n- 1 onion\n- salt\n- basil");
+    expect(preview).toContain("## Notes\n\n- Use San Marzano tomatoes\n- cook low and slow\n\n## Ingredients\n\n- 2 cans tomatoes\n- 1 onion\n- salt\n- basil");
+    expect(preview.indexOf("## Notes")).toBeLessThan(preview.indexOf("## Ingredients"));
+    expect(preview.indexOf("## Ingredients")).toBeLessThan(preview.indexOf("## Instructions"));
     expect(preview).toContain("## Instructions\n\n1. Simmer the tomatoes");
     expect(m.contentEl.querySelector(".pd-preview-hint")!.textContent).toContain("Cookbook/Nonna's Sunday Sauce.md");
     (m.contentEl.querySelector(".pd-footer .mod-cta") as HTMLElement).click();
@@ -1224,6 +1256,8 @@ describe("plugin smoke test", () => {
     const saved = ctx.files.get("Cookbook/Nonna's Sunday Sauce.md")!;
     expect(saved).toBeTruthy();
     expect(saved.content).toContain('category:\n  - "[[Recipes]]"');
+    expect(saved.content).toContain("## Notes\n\n- Use San Marzano tomatoes");
+    expect(saved.content.indexOf("## Notes")).toBeLessThan(saved.content.indexOf("## Ingredients"));
     expect(saved.content).toContain("## Ingredients\n\n- 2 cans tomatoes");
     expect(saved.content).toContain("## Instructions\n\n1. Simmer the tomatoes\n2. Add the onion\n3. Serve\n");
     // It is a Cookbook entry: the Logs page finds it by its Recipes category.
@@ -1236,11 +1270,15 @@ describe("plugin smoke test", () => {
     ctx.app.embedRegistry = fake.registry;
     const m = new LogModal(ctx.app, ctx.plugin, "cooked");
     m.open();
-    const [ingBox, insBox] = richBoxes(m);
+    const [notesBox, ingBox, insBox] = richBoxes(m);
     expect(ingBox.querySelector("textarea")).toBeNull();
+    expect(notesBox.querySelector(".pd-rich-editor")).toBeTruthy();
     expect(ingBox.querySelector(".pd-rich-editor")).toBeTruthy();
-    expect(fake.made).toHaveLength(2);
-    const [ingEd, insEd] = fake.made;
+    expect(fake.made).toHaveLength(3);
+    const [notesEd, ingEd, insEd] = fake.made;
+    notesEd.type("tip one\ntip two");
+    barBtn(notesBox, "Bullets").click();
+    expect(notesEd.value).toBe("- tip one\n- tip two");
     ingEd.type("flour\nsugar");
     barBtn(ingBox, "Bullets").click();
     expect(ingEd.value).toBe("- flour\n- sugar");
@@ -1261,10 +1299,10 @@ describe("plugin smoke test", () => {
     ctx.app.embedRegistry = fake2.registry;
     const m2 = new LogModal(ctx.app, ctx.plugin, "cooked");
     m2.open();
-    const [box2] = richBoxes(m2);
-    delete fake2.made[0].editor.getLine; // this editor cannot do lines
+    const [, box2] = richBoxes(m2);
+    delete fake2.made[1].editor.getLine; // this editor cannot do lines
     barBtn(box2, "Bullets").click();
-    expect(fake2.made[0].value).toBe("- ");
+    expect(fake2.made[1].value).toBe("- ");
     m2.close();
     delete ctx.app.embedRegistry;
   });
