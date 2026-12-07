@@ -36,16 +36,12 @@ function describe(e: LogEntry): { chips: string[]; rating?: string } {
  * A page for one kind of log (recipes, journal entries, books...): a list on the left (the most recently edited first),
  * and the selected entry on the right as a clean card. The Cookbook can also pick recipes and print them.
  */
-class CollectionView extends DashView {
+abstract class CollectionView extends DashView {
   protected cfg!: CollectionConfig;
   private selected = "";
   private search = "";
   private checked = new Set<string>();
   private contents = true;
-
-  getViewType() { return this.cfg.viewType; }
-  getDisplayText() { return this.cfg.title; }
-  getIcon() { return this.cfg.icon; }
 
   private items(): Item[] {
     return this.plugin
@@ -209,5 +205,9 @@ export function createCollectionView(cfg: CollectionConfig) {
   return class extends CollectionView {
     protected cfg = cfg;
     constructor(leaf: WorkspaceLeaf, plugin: DashboardPlugin) { super(leaf, plugin); }
+    // From the closure, not this.cfg: Obsidian may ask before the fields are set.
+    getViewType() { return cfg.viewType; }
+    getDisplayText() { return cfg.title; }
+    getIcon() { return cfg.icon; }
   };
 }
