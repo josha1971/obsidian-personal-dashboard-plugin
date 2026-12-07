@@ -1,6 +1,6 @@
 {
   "name": "personal-dashboard",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "A home dashboard for your vault: a to-do Queue, quick capture, notes to review, favorites, a running daily log, and logs.",
   "main": "main.js",
   "private": true,

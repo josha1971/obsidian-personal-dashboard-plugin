@@ -1275,14 +1275,15 @@ describe("plugin smoke test", () => {
   const rowTitles = (v: any) => bindRows(v).map((r) => r.querySelector(".pd-cookbook-title")!.textContent);
 
   it("the Cookbook page lists the recipes, shows the selected one as a clean card, and filters", async () => {
-    addRecipe("Zucchini Fritters", "https://www.instagram.com/p/Zuc1/", "## Ingredients\n\n- 2 zucchini\n\n## Instructions\n\n1. Grate and fry\n");
-    addRecipe("Apple Crumble", "Grandma's cookbook", "## Ingredients\n\n- apples\n- oats\n");
-    addRecipe("Old note without sections", "", "Just some text from long ago.");
+    addRecipe("Zucchini Fritters", "https://www.instagram.com/p/Zuc1/", "## Ingredients\n\n- 2 zucchini\n\n## Instructions\n\n1. Grate and fry\n", 1);
+    addRecipe("Apple Crumble", "Grandma's cookbook", "## Ingredients\n\n- apples\n- oats\n", 5);
+    addRecipe("Old note without sections", "", "Just some text from long ago.", 10);
     ctx.plugin.invalidate();
     const v = await render(ctx.plugin, ctx.app, "personal-dashboard-cookbook");
     expect(v.contentEl.querySelector(".pd-nav")).toBeTruthy(); // the Home button
     expect(v.contentEl.querySelector(".pd-title")!.textContent).toBe("Cookbook");
-    expect(rowTitles(v).filter((t: string) => ["Apple Crumble", "Old note without sections", "Zucchini Fritters"].includes(t))).toEqual(["Apple Crumble", "Old note without sections", "Zucchini Fritters"]); // by name
+    // Most recently edited first.
+    expect(rowTitles(v).filter((t: string) => ["Apple Crumble", "Old note without sections", "Zucchini Fritters"].includes(t))).toEqual(["Zucchini Fritters", "Apple Crumble", "Old note without sections"]);
     const names = bindRows(v)[0].querySelector(".pd-cookbook-title")!.textContent;
     expect(v.contentEl.querySelector(".pd-recipe-title")!.textContent).toBe(names); // the first one is open
     // Click Zucchini: its card has the site as a link, and the note text.
@@ -1305,6 +1306,17 @@ describe("plugin smoke test", () => {
     search.value = "crumb"; fire(search, "input");
     await wait(400);
     expect(rowTitles(v)).toEqual(["Apple Crumble"]);
+  });
+
+  it("the Cookbook list is newest edit first, and a recipe you edit moves to the top", async () => {
+    const order = async () => rowTitles(await render(ctx.plugin, ctx.app, "personal-dashboard-cookbook")).filter((t: string) => ["Apple Crumble", "Old note without sections", "Zucchini Fritters"].includes(t));
+    expect(await order()).toEqual(["Zucchini Fritters", "Apple Crumble", "Old note without sections"]);
+    ctx.files.get("Cookbook/Old note without sections.md")!.file.stat.mtime = Date.now() + 60_000; // edited just now
+    expect(await order()).toEqual(["Old note without sections", "Zucchini Fritters", "Apple Crumble"]);
+    // The newest one is the one open to start with.
+    const v = await render(ctx.plugin, ctx.app, "personal-dashboard-cookbook");
+    expect(v.contentEl.querySelector(".pd-recipe-title")!.textContent).toBe("Old note without sections");
+    ctx.files.get("Cookbook/Old note without sections.md")!.file.stat.mtime = Date.now() - 10 * 86400000; // put it back for the tests below
   });
 
   it("Logs has a Cookbook kind, and a way into the binder only while it is chosen", async () => {
@@ -1355,7 +1367,7 @@ describe("plugin smoke test", () => {
     expect(printed).toHaveLength(1);
     expect(printed[0].classes).toContain("pd-printing");
     expect(printed[0].pages).toEqual(["pd-print-contents", "pd-print-recipe", "pd-print-recipe"]);
-    expect(printed[0].titles).toEqual(["Cookbook", "Apple Crumble", "Zucchini Fritters"]);
+    expect(printed[0].titles).toEqual(["Cookbook", "Zucchini Fritters", "Apple Crumble"]);
     // The recipe pages hold the title, the source as plain text, and the note's own text.
     const root = document.body.querySelector(".pd-print-root")!;
     const zuc = [...root.querySelectorAll("article")].find((a) => a.querySelector("h1")!.textContent === "Zucchini Fritters")!;

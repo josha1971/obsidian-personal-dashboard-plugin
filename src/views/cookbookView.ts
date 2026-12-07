@@ -10,7 +10,7 @@ import { MarkdownRenderer } from "obsidian";
 
 interface Recipe { file: TFile; title: string; source: string }
 
-/** A binder for the recipes: read through them, pick some, and print them in a clean layout. */
+/** A binder for the recipes (the most recently edited first): read through them, pick some, and print them in a clean layout. */
 export class CookbookView extends DashView {
   private selected = "";
   private search = "";
@@ -27,7 +27,8 @@ export class CookbookView extends DashView {
       .getLogs()
       .filter((l) => l.type.id === "cooked")
       .map((l) => ({ file: l.file, title: l.file.basename, source: String(l.fm["source"] ?? "").trim() }))
-      .sort((a, b) => a.title.localeCompare(b.title));
+      // Newest edit first. Printing follows the same order.
+      .sort((a, b) => b.file.stat.mtime - a.file.stat.mtime || a.title.localeCompare(b.title));
   }
 
   protected async render(isCurrent: () => boolean): Promise<void> {
