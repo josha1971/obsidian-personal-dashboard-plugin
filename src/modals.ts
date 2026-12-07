@@ -1,7 +1,7 @@
 import { App, Modal, Notice, setIcon, setTooltip } from "obsidian";
 import type DashboardPlugin from "./main";
 import { LogEntry, asList, linkTarget } from "./store";
-import { LogField, LogType, LogValues, RATING_LABELS, buildLogNote } from "./logs";
+import { LogField, LogType, LogValues, RATING_LABELS, RATING_LABELS_5, buildLogNote } from "./logs";
 import { isoDate, addDays } from "./dates";
 import { renderCaptureBox } from "./ui";
 import { RichField, renderRichField } from "./richField";
@@ -90,6 +90,7 @@ export class LogModal extends Modal {
 
   private resetValues(): void {
     this.values = { date: isoDate(new Date()) };
+    for (const f of this.type.fields) if (f.default) this.values[f.key] = f.default; // e.g. Movie, chosen to start with
     this.name = "";
     this.body = "";
   }
@@ -152,7 +153,8 @@ export class LogModal extends Modal {
     const f = this.formEl;
 
     {
-      const wrap = this.fieldWrap(f, t.nameLabel, t.titleMode === "timestamp" ? "optional, the date is added for you" : "");
+      const hint = t.titleMode === "timestamp" ? "optional, the date is added for you" : t.titleMode === "datePrefix" ? "the date is added in front of it" : "";
+      const wrap = this.fieldWrap(f, t.nameLabel, hint);
       const input = wrap.createEl("input", { type: "text", cls: "pd-input" });
       input.value = this.name;
       input.addEventListener("input", () => { this.name = input.value; this.updatePreview(); });
@@ -248,14 +250,16 @@ export class LogModal extends Modal {
         break;
       }
       case "rating": {
+        const max = field.max ?? 10;
         const row = wrap.createDiv({ cls: "pd-chips pd-rating" });
         const label = row.createSpan({ cls: "pd-muted pd-rating-label" });
         const paint = () => {
           const cur = v[field.key] as number | undefined;
           row.querySelectorAll<HTMLElement>(".pd-num").forEach((el) => el.toggleClass("is-active", Number(el.textContent) === cur));
-          label.setText(cur ? `${cur} of 10 · ${RATING_LABELS[cur]}` : "");
+          const labels = max === 5 ? RATING_LABELS_5 : RATING_LABELS;
+          label.setText(cur ? `${cur} of ${max} · ${labels[cur] ?? ""}` : "");
         };
-        for (let i = 1; i <= 10; i++) {
+        for (let i = 1; i <= max; i++) {
           const b = row.createEl("button", { text: String(i), cls: "pd-num" });
           row.insertBefore(b, label);
           b.addEventListener("click", () => {
@@ -283,9 +287,12 @@ export class LogModal extends Modal {
         break;
       }
       case "choice": {
-        const opts = [...(field.options ?? [])];
+        const opts = field.optionsFrom ? [...this.plugin.settings[field.optionsFrom]] : [...(field.options ?? [])];
         if (field.suggest) for (const s of suggestionsFor(this.entries, this.type, field)) if (!opts.includes(s)) opts.push(s);
-        this.chipRow(wrap, opts, (o) => v[field.key] === o, (o) => this.set(field.key, v[field.key] === o ? undefined : o));
+        if (!opts.length) wrap.createDiv({ text: "Add some in the plugin settings.", cls: "pd-muted" });
+        // A field with a default always has one chosen, so clicking the chosen one keeps it.
+        const sticky = !!field.default;
+        this.chipRow(wrap, opts, (o) => v[field.key] === o, (o) => this.set(field.key, v[field.key] === o && !sticky ? undefined : o));
         break;
       }
       case "multi": {
@@ -334,8 +341,15 @@ export class LogModal extends Modal {
 
   private async save(): Promise<void> {
     const t = this.type;
-    if (t.titleMode !== "timestamp" && !this.name.trim()) {
+    const optionalName = t.titleMode === "timestamp" || t.titleMode === "datePrefix";
+    if (!optionalName && !this.name.trim()) {
       new Notice(`Add a ${t.nameLabel.toLowerCase()} first`);
+      return;
+    }
+    // A journal entry needs a title or some writing, since its title is only a date otherwise.
+    const wrote = t.fields.some((f) => f.kind === "richtext" && String(this.values[f.key] ?? "").trim());
+    if (t.titleMode === "datePrefix" && !this.name.trim() && !wrote && !this.body.trim()) {
+      new Notice("Add a title or write something first");
       return;
     }
     if (t.bodyRequired && !this.body.trim()) {

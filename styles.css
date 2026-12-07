@@ -432,3 +432,7 @@
 .pd-cookbook-row:hover .pd-cookbook-more, .pd-cookbook-more:focus-visible { opacity: 1; }
 .pd-cookbook-more:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
 @media (pointer: coarse) { .pd-cookbook-more { opacity: 1; width: 36px; height: 36px; } }
+
+/* Collection pages: the line of mood / kind / rating under the title */
+.pd-recipe-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 12px; }
+.pd-recipe-rating { letter-spacing: 1px; color: var(--text-accent); }

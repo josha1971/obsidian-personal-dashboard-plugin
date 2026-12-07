@@ -19,9 +19,17 @@ export interface LogField {
   link?: boolean;
   /** Only show this field once the named field has a value (used for "why"). */
   showIf?: string;
-  /** For "richtext": the heading the text is saved under in the note, e.g. "Ingredients". Defaults to the label. */
+  /** For "richtext": the heading the text is saved under in the note, e.g. "Ingredients". Defaults to the label. An empty heading saves the text with no heading at all. */
   heading?: string;
   placeholder?: string;
+  /** For "rating": the top of the scale (the buttons run 1 to this). Defaults to 10. */
+  max?: number;
+  /** For "choice": take the choices from a list in the plugin settings (e.g. the moods), so they can be changed there. */
+  optionsFrom?: "moods";
+  /** For "choice": the choice that is selected to start with. A field with a default always has one chosen. */
+  default?: string;
+  /** For "choice": picking a choice also picks the note's category. The choice itself is not saved as a property. */
+  categoryMap?: Record<string, string>;
 }
 
 export interface LogType {
@@ -31,9 +39,14 @@ export interface LogType {
   icon: string;
   /** Name of the category note this log belongs to, e.g. "Books" saves category: [[Books]]. */
   category: string;
+  /** Other categories whose notes also count as this type (e.g. Shows for TV/Movies). */
+  categories?: string[];
   nameLabel: string;
-  /** "timestamp" adds the date and time after the title you type ("Idea 2026-11-02 2.32 PM"). The title is optional. */
-  titleMode?: "name" | "timestamp";
+  /**
+   * "timestamp" adds the date and time after the title you type ("Idea 2026-11-02 2.32 PM"). The title is optional.
+   * "datePrefix" puts the date in front ("2026-11-02 - Idea"). The title is optional.
+   */
+  titleMode?: "name" | "timestamp" | "datePrefix";
   titlePrefix?: string;
   tags?: string[];
   fields: LogField[];
@@ -56,31 +69,19 @@ const WITH: LogField = { key: "people", label: "With", kind: "multi", suggest: t
 
 export const DEFAULT_LOG_TYPES: LogType[] = [
   {
-    id: "book", label: "Book", icon: "book-open", category: "Books", nameLabel: "Title",
+    id: "book", label: "Book", icon: "book-open", category: "Books", nameLabel: "Book title",
     fields: [
-      { key: "author", label: "Author", kind: "text", suggest: true },
-      { key: "status", label: "Status", kind: "choice", options: ["Want to read", "Reading", "Finished", "Dropped"] },
-      RATING, WHY, WHEN,
+      { key: "rating", label: "Rating", kind: "rating", max: 5 },
+      { key: "review", label: "Review", kind: "richtext", heading: "Review", placeholder: "What did you think?" },
     ],
-    bodyLabel: "Thoughts",
   },
   {
-    id: "film", label: "Film", icon: "film", category: "Movies", nameLabel: "Title",
+    id: "screen", label: "TV/Movies", icon: "tv", category: "Movies", categories: ["Shows"], nameLabel: "Title",
     fields: [
-      { key: "director", label: "Director", kind: "text", suggest: true },
-      { key: "year", label: "Year", kind: "number" },
-      WITH, RATING, WHY, WHEN,
+      { key: "kind", label: "Kind", kind: "choice", options: ["Movie", "TV show"], default: "Movie", categoryMap: { Movie: "Movies", "TV show": "Shows" } },
+      { key: "rating", label: "Rating", kind: "rating", max: 5 },
+      { key: "review", label: "Review", kind: "richtext", heading: "Review", placeholder: "What did you think?" },
     ],
-    bodyLabel: "Thoughts",
-  },
-  {
-    id: "tv", label: "TV", icon: "tv", category: "Shows", nameLabel: "Show",
-    fields: [
-      { key: "season", label: "Season / episode", kind: "text" },
-      { key: "status", label: "Status", kind: "choice", options: ["Watching", "Finished", "Dropped"] },
-      WITH, RATING, WHY, WHEN,
-    ],
-    bodyLabel: "Thoughts",
   },
   {
     id: "music", label: "Music", icon: "music", category: "Albums", nameLabel: "Title",
@@ -122,13 +123,32 @@ export const DEFAULT_LOG_TYPES: LogType[] = [
     bodyLabel: "Recipe and notes",
   },
   {
-    id: "thought", label: "Thought", icon: "message-circle", category: "Journal", nameLabel: "Title",
-    titleMode: "timestamp", titlePrefix: "Thought",
-    fields: [],
-    bodyLabel: "What's on your mind?",
-    bodyRequired: true,
+    id: "journal", label: "Journal", icon: "pencil", category: "Journal", nameLabel: "Title",
+    titleMode: "datePrefix", titlePrefix: "Journal",
+    fields: [
+      { key: "mood", label: "Mood", kind: "choice", optionsFrom: "moods" },
+      { key: "entry", label: "Entry", kind: "richtext", heading: "", placeholder: "Write about your day, what's on your mind..." },
+    ],
   },
 ];
+
+export const RATING_LABELS_5: Record<number, string> = { 1: "Poor", 2: "Fair", 3: "Good", 4: "Great", 5: "Excellent" };
+
+/** The top of a type's rating scale: 5 for the new Books and TV/Movies, 10 for the rest. */
+export function ratingMaxOf(type: LogType): number {
+  return type.fields.find((f) => f.kind === "rating")?.max ?? 10;
+}
+
+/** "4/5". An older rating above the scale (a book rated 8 before the 5-point scale) is shown out of 10. */
+export function formatRating(rating: number, max: number): string {
+  return `${rating}/${rating > max ? 10 : max}`;
+}
+
+/** "★★★★☆" for a rating out of 5. */
+export function starsFor(rating: number, max = 5): string {
+  const n = Math.max(0, Math.min(max, Math.round(rating)));
+  return "★".repeat(n) + "☆".repeat(max - n);
+}
 
 export const RATING_LABELS: Record<number, string> = {
   1: "Awful", 2: "Poor", 3: "Weak", 4: "Meh", 5: "Okay", 6: "Decent", 7: "Good", 8: "Great", 9: "Excellent", 10: "Perfect",
@@ -178,6 +198,10 @@ export function titleFor(type: LogType, name: string, now: Date): string {
     // Whatever you type, with the date and time added: "Pour-over ratio 2026-11-02 1432".
     return `${base || type.titlePrefix || type.label} ${isoDate(now)} ${clockName(now)}`;
   }
+  if (type.titleMode === "datePrefix") {
+    // The date in front of whatever you type: "2026-11-02 - A good day".
+    return `${isoDate(now)} - ${base || type.titlePrefix || type.label}`;
+  }
   return base || `${type.label} ${isoDate(now)}`;
 }
 
@@ -197,14 +221,23 @@ export function buildLogNote(
     lines.push("tags:");
     for (const t of type.tags) lines.push(`  - ${yamlString(t)}`);
   }
-  lines.push(`${opts.categoryProperty}:`, `  - ${JSON.stringify(asLink(type.category))}`);
+  // A choice with a category map (Movie / TV show) picks the category.
+  let category = type.category;
+  for (const f of type.fields) {
+    if (!f.categoryMap) continue;
+    const picked = String(values[f.key] ?? f.default ?? "");
+    if (f.categoryMap[picked]) category = f.categoryMap[picked];
+  }
+  lines.push(`${opts.categoryProperty}:`, `  - ${JSON.stringify(asLink(category))}`);
 
   const sections: string[] = [];
   for (const f of type.fields) {
+    if (f.categoryMap) continue; // already used for the category
     const v = values[f.key];
     if (isEmpty(v)) continue;
     if (f.kind === "richtext") {
-      sections.push(`## ${f.heading ?? f.label}\n\n${String(v).trim()}`);
+      const heading = f.heading ?? f.label;
+      sections.push(heading ? `## ${heading}\n\n${String(v).trim()}` : String(v).trim());
       continue;
     }
     if (Array.isArray(v)) {

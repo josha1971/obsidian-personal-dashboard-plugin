@@ -53,7 +53,10 @@ export class HomeView extends DashView {
     iconButton(bar, "list-todo", "Queue", () => void this.plugin.navigate(this.leaf, "queue"));
     iconButton(bar, "message-square-plus", "Add Quick Thought", () => this.plugin.openQuickThoughtModal());
     iconButton(bar, "inbox", "Open Inbox", () => void this.plugin.openInbox());
-    iconButton(bar, "book-open", "Logs", () => void this.plugin.navigate(this.leaf, "logs"));
+    iconButton(bar, "book-marked", "Cookbook", () => void this.plugin.navigate(this.leaf, "cookbook"));
+    iconButton(bar, "wine", "Drinks", () => void this.plugin.navigate(this.leaf, "drinks"));
+    iconButton(bar, "pencil", "Journal", () => void this.plugin.navigate(this.leaf, "journal"));
+    iconButton(bar, "tv", "TV/Movies", () => void this.plugin.navigate(this.leaf, "screen"));
     iconButton(bar, "history", "Look Back", () => void this.plugin.navigate(this.leaf, "lookback"));
     iconButton(bar, "plus", "Log", () => this.plugin.openLogModal(), "mod-cta pd-btn-right");
 

@@ -3,7 +3,7 @@ import { insertCaptureLine, parseDuration, formatDuration } from "../src/parser"
 import { parseTaskLine, toggleLine } from "../src/tasks";
 import { parseDateToken, isoWeek, friendlyDate } from "../src/dates";
 import { isFlagged } from "../src/favorites";
-import { DEFAULT_LOG_TYPES, buildLogNote, hostOf, parseLogTypes, yamlString } from "../src/logs";
+import { DEFAULT_LOG_TYPES, buildLogNote, formatRating, hostOf, ratingMaxOf, parseLogTypes, yamlString } from "../src/logs";
 
 // Monday 2 November 2026
 const today = new Date(2026, 10, 2, 9, 30);
@@ -61,13 +61,26 @@ describe("log notes", () => {
       ].join("\n"),
     );
   });
-  it("titles thoughts by timestamp", () => {
-    const thought = DEFAULT_LOG_TYPES.find((t) => t.id === "thought")!;
-    expect(buildLogNote(thought, "", {}, "idea", { now: today, categoryProperty: "category" }).filename).toBe("Thought 2026-11-02 9.30 AM.md");
+  it("puts the date in front of a journal title, with the mood saved as a property", () => {
+    const j = DEFAULT_LOG_TYPES.find((t) => t.id === "journal")!;
+    const n = buildLogNote(j, "Quiet Sunday", { mood: "Happy", entry: "Slow morning." }, "", { now: today, categoryProperty: "category" });
+    expect(n.filename).toBe("2026-11-02 - Quiet Sunday.md");
+    expect(n.content).toContain("mood: Happy");
+    expect(n.content).toContain("Slow morning.");
+    expect(n.content).not.toContain("## ");
   });
-  it("adds the date after a typed thought title", () => {
-    const thought = DEFAULT_LOG_TYPES.find((t) => t.id === "thought")!;
-    expect(buildLogNote(thought, "Pour-over ratio", {}, "idea", { now: today, categoryProperty: "category" }).filename).toBe("Pour-over ratio 2026-11-02 9.30 AM.md");
+  it("books and TV/Movies rate 1 to 5, and the Movie / TV show choice picks the category", () => {
+    const book = DEFAULT_LOG_TYPES.find((t) => t.id === "book")!;
+    expect(ratingMaxOf(book)).toBe(5);
+    expect(formatRating(4, 5)).toBe("4/5");
+    const n = buildLogNote(book, "Dune", { rating: 5, review: "Loved it." }, "", { now: today, categoryProperty: "category" });
+    expect(n.content).toContain("rating: 5");
+    expect(n.content).toContain("## Review");
+    const screen = DEFAULT_LOG_TYPES.find((t) => t.id === "screen")!;
+    expect(buildLogNote(screen, "Alien", { kind: "Movie", rating: 4 }, "", { now: today, categoryProperty: "category" }).content).toContain("Movies");
+    const show = buildLogNote(screen, "Severance", { kind: "TV show", rating: 5 }, "", { now: today, categoryProperty: "category" }).content;
+    expect(show).toContain("Shows");
+    expect(show).not.toContain("kind:");
   });
   it("sanitises names and quotes risky yaml", () => {
     expect(buildLogNote(place, "A/B: C?", {}, "", { now: today, categoryProperty: "category" }).filename).toBe("A B C.md");

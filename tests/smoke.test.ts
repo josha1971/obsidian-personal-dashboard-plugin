@@ -149,7 +149,7 @@ describe("plugin smoke test", () => {
 
   it("renders every page without errors", async () => {
     const types = Object.keys((ctx.plugin as any).views);
-    expect(types.length).toBe(13);
+    expect(types.length).toBe(17);
     for (const t of types) {
       const state = t.endsWith("overview") ? { path: "Plans/Autumn market stall.md" } : undefined;
       const v = await render(ctx.plugin, ctx.app, t, state);
@@ -794,7 +794,7 @@ describe("plugin smoke test", () => {
     }
   });
 
-  it("Home has no top button bar, and exactly the seven shortcut buttons under the date, in order", async () => {
+  it("Home has no top button bar, and exactly the eleven shortcut buttons under the date, in order", async () => {
     const v = await render(ctx.plugin, ctx.app, "personal-dashboard-home");
     expect(v.contentEl.querySelector(".pd-nav")).toBeNull();
     const bar = v.contentEl.querySelector(".pd-actions") as HTMLElement;
@@ -802,7 +802,7 @@ describe("plugin smoke test", () => {
     expect(btns[0].classList.contains("pd-btn-today")).toBe(true); // the yellow one
     expect(btns[btns.length - 1].classList.contains("pd-btn-right")).toBe(true); // + Log, far right
     expect(btns.filter((b) => b.classList.contains("pd-btn-today") || b.classList.contains("pd-btn-right"))).toHaveLength(2);
-    expect(btns.map((b) => b.textContent)).toEqual(["Today", "Queue", "Add Quick Thought", "Open Inbox", "Logs", "Look Back", "Log"]);
+    expect(btns.map((b) => b.textContent)).toEqual(["Today", "Queue", "Add Quick Thought", "Open Inbox", "Cookbook", "Drinks", "Journal", "TV/Movies", "Look Back", "Log"]);
   });
 
   it("other pages have just a Home button at the top", async () => {
@@ -971,17 +971,41 @@ describe("plugin smoke test", () => {
     expect(ctx.plugin.getFavorites().map((f) => f.file.basename)).toContain("Whiteboard");
   });
 
-  it("logs a thought with a title through the modal", async () => {
-    const m = new LogModal(ctx.app, ctx.plugin, "thought");
+  it("logs a journal entry with a title, a mood button and the date in front", async () => {
+    ctx.plugin.settings.moods = ["Happy", "Sad", "Mad", "Calm"];
+    const m = new LogModal(ctx.app, ctx.plugin, "journal");
     m.open();
-    const [title] = m.contentEl.querySelectorAll("input") as any;
-    title.value = "Pour-over ratio"; title.dispatchEvent(new Event("input"));
+    const title = m.contentEl.querySelector("input") as HTMLInputElement;
+    title.value = "Quiet Sunday"; title.dispatchEvent(new Event("input"));
+    const moods = [...m.contentEl.querySelectorAll(".pd-pick")].map((b) => b.textContent);
+    expect(moods).toEqual(expect.arrayContaining(["Happy", "Sad", "Mad", "Calm"]));
+    [...m.contentEl.querySelectorAll(".pd-pick")].find((b) => b.textContent === "Calm")!.dispatchEvent(new Event("click"));
     const ta = m.contentEl.querySelector("textarea") as HTMLTextAreaElement;
-    ta.value = "Try 1:16"; ta.dispatchEvent(new Event("input"));
-    expect(m.contentEl.querySelector(".pd-preview")!.textContent).toContain("Try 1:16");
+    ta.value = "Slow morning."; ta.dispatchEvent(new Event("input"));
     (m.contentEl.querySelector(".pd-footer .mod-cta") as HTMLElement).click();
     await new Promise((r) => setTimeout(r, 20));
-    expect([...ctx.files.keys()].some((k) => /^Pour-over ratio \d{4}-\d{2}-\d{2} \d{1,2}\.\d{2} [AP]M\.md$/.test(k))).toBe(true);
+    const key = [...ctx.files.keys()].find((k) => /^\d{4}-\d{2}-\d{2} - Quiet Sunday\.md$/.test(k));
+    expect(key).toBeTruthy();
+    expect(ctx.files.get(key!)!.content).toContain("mood: Calm");
+    ctx.plugin.settings.moods = ["Happy", "Sad", "Mad"];
+  });
+
+  it("books and movies offer rating buttons 1 to 5", async () => {
+    for (const id of ["book", "screen"]) {
+      const m = new LogModal(ctx.app, ctx.plugin, id);
+      m.open();
+      expect([...m.contentEl.querySelectorAll(".pd-num")].map((b) => b.textContent)).toEqual(["1", "2", "3", "4", "5"]);
+    }
+  });
+
+  it("Home buttons open the Cookbook, Drinks, Journal and TV/Movies pages", async () => {
+    const v = await render(ctx.plugin, ctx.app, "personal-dashboard-home");
+    const nav: string[] = [];
+    (ctx.plugin as any).navigate = async (_l: unknown, id: string) => { nav.push(id); };
+    const btns = [...v.contentEl.querySelectorAll(".pd-actions .pd-btn")] as HTMLElement[];
+    for (const label of ["Cookbook", "Drinks", "Journal", "TV/Movies"]) btns.find((b) => b.textContent === label)!.click();
+    expect(nav).toEqual(["cookbook", "drinks", "journal", "screen"]);
+    delete (ctx.plugin as any).navigate;
   });
 
   it("logs a restaurant with a rating through the modal", async () => {
@@ -1133,14 +1157,14 @@ describe("plugin smoke test", () => {
     const oldCooked = { id: "cooked", label: "Cooked", icon: "cooking-pot", category: "Recipes", nameLabel: "Dish", fields: [{ key: "rating", label: "Rating", kind: "rating" }], bodyLabel: "What I did" };
     const types = JSON.parse(JSON.stringify(ctx.plugin.settings.logTypes));
     types[types.findIndex((t: any) => t.id === "cooked")] = oldCooked;
-    types.find((t: any) => t.id === "book").label = "My books"; // another type the user changed
+    types.find((t: any) => t.id === "place").label = "My places"; // another type the user changed
     const first = new DashboardPlugin(app, {} as any);
     (first as any).store = { logTypes: types };
     await first.onload();
     const cooked = first.settings.logTypes.find((t) => t.id === "cooked")!;
     expect(cooked).toMatchObject({ label: "Cookbook", nameLabel: "Recipe name" });
     expect(cooked.fields.map((f) => f.key)).toEqual(["source", "notes", "ingredients", "instructions"]);
-    expect(first.settings.logTypes.find((t) => t.id === "book")!.label).toBe("My books"); // untouched
+    expect(first.settings.logTypes.find((t) => t.id === "place")!.label).toBe("My places"); // untouched
     expect(first.settings.migrations).toContain("cookbook-v1");
     // Edited later in settings: kept, not replaced again.
     first.settings.logTypes.find((t) => t.id === "cooked")!.label = "Recipe box";
@@ -1363,7 +1387,7 @@ describe("plugin smoke test", () => {
     const chips = [...v.contentEl.querySelectorAll(".pd-typefilter .pd-pick")].map((b: Element) => b.textContent);
     expect(chips).toContain("Cookbook");
     expect(chips).not.toContain("Cooked");
-    const binder = [...v.contentEl.querySelectorAll(".pd-page-head .pd-btn")].find((b: Element) => b.textContent === "Open the Cookbook") as HTMLElement;
+    const binder = [...v.contentEl.querySelectorAll(".pd-page-head .pd-btn")].find((b: Element) => b.textContent !== "Log something") as HTMLElement;
     expect(binder.classList.contains("is-hidden")).toBe(true);
     ([...v.contentEl.querySelectorAll(".pd-typefilter .pd-pick")].find((b: Element) => b.textContent === "Cookbook") as HTMLElement).click();
     expect(binder.classList.contains("is-hidden")).toBe(false);

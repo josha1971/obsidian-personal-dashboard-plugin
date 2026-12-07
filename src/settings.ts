@@ -32,6 +32,8 @@ export interface DashboardSettings {
   wishlistNotePath: string;
   /** Notes made from Home are filed here, and Home lists them (plus notes with an empty category) for review. */
   clipboardCategory: string;
+  /** The moods offered on a journal entry. Edit them in settings. */
+  moods: string[];
   /** The category buttons on the New note box (the clipboard category is always among them). */
   newNoteCategories: string[];
   /** Quick thoughts are saved in this folder, filed under this category. */
@@ -75,6 +77,7 @@ export const DEFAULT_SETTINGS: DashboardSettings = {
   queueLiveEditor: true,
   queueFolder: "",
   wishlistNotePath: "00. PRIMARY FOLDER/Wishlist.md",
+  moods: ["Happy", "Sad", "Mad"],
   newNoteCategories: ["Work", "Journal", "Clipboard"],
   quickThoughtFolder: "Quick Thoughts",
   quickThoughtCategory: "Quick Thought",
@@ -128,6 +131,12 @@ export class DashboardSettingTab extends PluginSettingTab {
     const save = async () => {
       await this.plugin.saveSettings();
     };
+
+    new Setting(containerEl).setName("Journal").setHeading();
+    new Setting(containerEl)
+      .setName("Moods")
+      .setDesc("The moods you can pick on a journal entry, separated by commas. Anything works, for example: Happy, Calm, Tired, Anxious, Grateful.")
+      .addText((t) => t.setPlaceholder("Happy, Sad, Mad").setValue(s.moods.join(", ")).onChange(async (v) => { s.moods = v.split(",").map((x) => x.trim()).filter(Boolean); await save(); }));
 
     new Setting(containerEl).setName("Cookbook").setHeading();
     new Setting(containerEl)

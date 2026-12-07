@@ -1,6 +1,6 @@
 import { Notice, Plugin, TAbstractFile, TFile, WorkspaceLeaf, debounce, normalizePath } from "obsidian";
 import { DEFAULT_SETTINGS, DashboardSettings, DashboardSettingTab } from "./settings";
-import { NAV, PAGE_TYPES, PageId, VIEW_CHOOSE, VIEW_COOKBOOK, VIEW_QUEUE, VIEW_GARDEN, VIEW_HOME, VIEW_LIBRARY, VIEW_LOGS, VIEW_LOOKBACK, VIEW_OVERVIEW, VIEW_REVIEW, VIEW_SEARCH, VIEW_TASKS, VIEW_WRITE } from "./constants";
+import { NAV, PAGE_TYPES, PageId, VIEW_CHOOSE, VIEW_QUEUE, VIEW_GARDEN, VIEW_HOME, VIEW_LIBRARY, VIEW_LOGS, VIEW_LOOKBACK, VIEW_OVERVIEW, VIEW_REVIEW, VIEW_SEARCH, VIEW_TASKS, VIEW_WRITE } from "./constants";
 import { HomeView } from "./views/homeView";
 import { WriteView } from "./views/writeView";
 import { SearchView } from "./views/searchView";
@@ -12,7 +12,8 @@ import { LibraryView, LibraryState } from "./views/libraryView";
 import { OverviewView } from "./views/overviewView";
 import { TasksView } from "./views/tasksView";
 import { QueueView } from "./views/queueView";
-import { CookbookView } from "./views/cookbookView";
+import { createCollectionView } from "./views/collectionView";
+import { COLLECTIONS } from "./collections";
 import { QueueItemModal } from "./queueModal";
 import { LogsView } from "./views/logsView";
 import { CaptureModal, LogModal, QuickThoughtModal } from "./modals";
@@ -47,7 +48,10 @@ export default class DashboardPlugin extends Plugin {
     this.registerView(VIEW_TASKS, (leaf) => new TasksView(leaf, this));
     this.registerView(VIEW_LOGS, (leaf) => new LogsView(leaf, this));
     this.registerView(VIEW_QUEUE, (leaf) => new QueueView(leaf, this));
-    this.registerView(VIEW_COOKBOOK, (leaf) => new CookbookView(leaf, this));
+    for (const cfg of COLLECTIONS) {
+      const View = createCollectionView(cfg);
+      this.registerView(cfg.viewType, (leaf) => new View(leaf, this));
+    }
     this.registerView(VIEW_WRITE, (leaf) => new WriteView(leaf, this));
     this.registerView(VIEW_SEARCH, (leaf) => new SearchView(leaf, this));
     this.registerView(VIEW_REVIEW, (leaf) => new ReviewView(leaf, this));
@@ -79,7 +83,7 @@ export default class DashboardPlugin extends Plugin {
     this.addCommand({ id: "see-quick-thoughts", name: "See all Quick Thoughts", callback: () => void this.openAllQuickThoughts() });
     this.addCommand({ id: "quick-capture", name: "Quick capture", callback: () => this.openCaptureModal() });
     this.addCommand({ id: "log-something", name: "Log something", callback: () => this.openLogModal() });
-    this.addCommand({ id: "log-thought", name: "Log a thought", callback: () => this.openLogModal("thought") });
+    this.addCommand({ id: "log-journal", name: "Log a journal entry", callback: () => this.openLogModal("journal") });
     this.addCommand({
       id: "toggle-favorite",
       name: "Toggle favorite for this note or canvas",
@@ -182,6 +186,21 @@ export default class DashboardPlugin extends Plugin {
       const at = this.settings.logTypes.findIndex((t) => t.id === "cooked");
       if (fresh && at >= 0) this.settings.logTypes[at] = JSON.parse(JSON.stringify(fresh));
       this.settings.migrations = [...(this.settings.migrations ?? []), "cookbook-v1"];
+      if (saved) await this.saveData(this.settings);
+    }
+    // One-time: Thought becomes Journal, Book gets the 1-5 rating and a review, and Film and TV become one TV/Movies type. The saved copy of
+    // the log types would otherwise keep the old forms. Runs once, so later edits to these types in settings are kept.
+    if (!this.settings.migrations?.includes("collections-v1")) {
+      const defaults = DEFAULT_SETTINGS.logTypes;
+      const types = this.settings.logTypes;
+      const fresh = (id: string) => JSON.parse(JSON.stringify(defaults.find((t) => t.id === id)));
+      for (const [oldId, newId] of [["thought", "journal"], ["book", "book"], ["film", "screen"]]) {
+        const at = types.findIndex((t) => t.id === oldId);
+        if (at >= 0 && (oldId === newId || !types.some((t) => t.id === newId))) types[at] = fresh(newId);
+      }
+      this.settings.logTypes = types.filter((t) => !(t.id === "tv" && types.some((x) => x.id === "screen")));
+      for (const id of ["journal", "book", "screen"]) if (!this.settings.logTypes.some((t) => t.id === id)) this.settings.logTypes.push(fresh(id));
+      this.settings.migrations = [...(this.settings.migrations ?? []), "collections-v1"];
       if (saved) await this.saveData(this.settings);
     }
     // One-time: the Cookbook form gets a Notes box above Ingredients. Only added when it is not there, and only once, so taking it out later sticks.

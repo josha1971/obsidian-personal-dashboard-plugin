@@ -1,3 +1,5 @@
+import { COLLECTIONS } from "../collections";
+import { formatRating, ratingMaxOf } from "../logs";
 import { WorkspaceLeaf, setIcon, setTooltip } from "obsidian";
 import type DashboardPlugin from "../main";
 import { DashView } from "./base";
@@ -49,9 +51,20 @@ export class LogsView extends DashView {
     t.createDiv({ cls: "pd-kicker", text: "Everything you've logged, in one place" });
     t.createEl("h1", { cls: "pd-title", text: "Logs" });
     const headActions = head.createDiv({ cls: "pd-actions" });
-    const binder = iconButton(headActions, "book-marked", "Open the Cookbook", () => void this.plugin.navigate(this.leaf, "cookbook"));
-    setTooltip(binder, "Read your recipes one at a time and print them", { delay: 300 });
-    binder.toggleClass("is-hidden", this.typeId !== "cooked");
+    // A way into the dedicated page (Cookbook, Journal, Books...) while that kind is chosen
+    const binder = iconButton(headActions, "book-marked", "Open the page", () => {
+      const page = COLLECTIONS.find((c) => c.typeIds.includes(this.typeId));
+      if (page) void this.plugin.navigate(this.leaf, page.pageId);
+    });
+    const syncBinder = (id: string) => {
+      const page = COLLECTIONS.find((c) => c.typeIds.includes(id));
+      binder.toggleClass("is-hidden", !page);
+      if (page) {
+        binder.querySelector("span:not(.pd-btn-icon)")?.setText(`Open ${page.title}`);
+        setTooltip(binder, `Read these one at a time on their own page`, { delay: 300 });
+      }
+    };
+    syncBinder(this.typeId);
     iconButton(headActions, "plus", "Log something", () => this.plugin.openLogModal(this.typeId === "all" ? undefined : this.typeId), "mod-cta");
 
     // Type chips
@@ -65,7 +78,7 @@ export class LogsView extends DashView {
         this.typeId = id;
         types.querySelectorAll(".pd-pick").forEach((x) => x.removeClass("is-active"));
         b.addClass("is-active");
-        binder.toggleClass("is-hidden", id !== "cooked");
+        syncBinder(id);
         this.renderList();
       });
     };
@@ -267,7 +280,7 @@ export class LogsView extends DashView {
       chip(kind, e.type.label, "is-type");
       tr.createEl("td", { text: e.detail, cls: "pd-muted pd-col-detail" });
       const rt = tr.createEl("td", { cls: "pd-nowrap" });
-      if (e.rating !== undefined) chip(rt, `${e.rating}/10`, "is-rating");
+      if (e.rating !== undefined) chip(rt, formatRating(e.rating, ratingMaxOf(e.type)), "is-rating");
       starButton(tr.createEl("td", { cls: "pd-nowrap" }), e.file, isFlagged(e.fm[this.plugin.settings.favoriteProperty]), this.plugin);
       tr.addEventListener("click", () => void this.plugin.openFile(e.file));
       setTooltip(tr, "Open this note", { delay: 600 });

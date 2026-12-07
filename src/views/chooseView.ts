@@ -5,10 +5,10 @@ import { VIEW_CHOOSE } from "../constants";
 import { ChooseItem, Source, choose } from "../choose";
 import { asList, linkTarget } from "../store";
 import { chip, iconButton } from "../ui";
-import type { LogType } from "../logs";
+import { formatRating, type LogType } from "../logs";
 
 const TITLES: Record<string, string> = {
-  place: "Dinner out", cooked: "Cook tonight", film: "Movie night", book: "What to read", drink: "A drink", tv: "What to watch", music: "What to listen to",
+  place: "Dinner out", cooked: "Cook tonight", screen: "What to watch", book: "What to read", drink: "A drink", music: "What to listen to",
 };
 
 export class ChooseView extends DashView {
@@ -25,7 +25,7 @@ export class ChooseView extends DashView {
   getIcon() { return "dices"; }
 
   private types(): LogType[] {
-    return this.plugin.settings.logTypes.filter((t) => t.titleMode !== "timestamp");
+    return this.plugin.settings.logTypes.filter((t) => t.titleMode !== "timestamp" && t.titleMode !== "datePrefix");
   }
 
   protected async render(): Promise<void> {
@@ -115,7 +115,7 @@ export class ChooseView extends DashView {
       const f = this.app.vault.getFileByPath(r.path);
       if (f) name.addEventListener("click", () => void this.plugin.openFile(f));
       const meta = card.createDiv({ cls: "pd-task-meta" });
-      if (r.rating !== undefined) chip(meta, `${r.rating}/10`, "is-rating");
+      if (r.rating !== undefined) chip(meta, formatRating(r.rating, type.fields.some((f) => f.kind === "rating" && f.max === 5) ? 5 : 10), "is-rating");
       meta.createSpan({ text: r.reason, cls: "pd-muted" });
     });
     iconButton(el, "dices", "Pick again", () => { this.roll++; void this.refresh(); }, "mod-cta");

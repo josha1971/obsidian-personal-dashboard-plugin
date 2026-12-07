@@ -20,6 +20,8 @@ export interface TaskItem {
 export interface LogEntry {
   file: TFile;
   type: LogType;
+  /** The category the note matched, e.g. "Shows" for a TV/Movies note. */
+  category: string;
   /** YYYY-MM-DD, from the date property, else created, else the file's creation time. */
   date: string;
   rating?: number;
@@ -132,8 +134,9 @@ export function collectLogs(app: App, settings: DashboardSettings): LogEntry[] {
     if (!fm) continue;
     const cats = [...asList(fm[settings.categoryProperty]), ...asList(fm["categories"])].map((c) => linkTarget(c).toLowerCase());
     if (!cats.length) continue;
-    const type = types.find((t) => cats.includes(t.category.toLowerCase()));
+    const type = types.find((t) => [t.category, ...(t.categories ?? [])].some((c) => cats.includes(c.toLowerCase())));
     if (!type) continue;
+    const category = [type.category, ...(type.categories ?? [])].find((c) => cats.includes(c.toLowerCase())) ?? type.category;
 
     const rawDate = String(fm["date"] ?? "") || String(fm["created"] ?? "");
     const date = parseISODate(rawDate) ? rawDate.slice(0, 10) : isoDate(new Date(file.stat.ctime));
@@ -144,7 +147,7 @@ export function collectLogs(app: App, settings: DashboardSettings): LogEntry[] {
       .filter(Boolean)
       .slice(0, 3)
       .join(" · ");
-    out.push({ file, type, date, rating, detail, fm });
+    out.push({ file, type, category, date, rating, detail, fm });
   }
   return out;
 }
