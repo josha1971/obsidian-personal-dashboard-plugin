@@ -1,6 +1,6 @@
 import { App, TFile, TFolder, normalizePath } from "obsidian";
 import type { DashboardSettings } from "./settings";
-import type { LogType } from "./logs";
+import { hostOf, type LogType } from "./logs";
 import { TaskInfo, parseTaskLine } from "./tasks";
 import { isoDate, parseISODate } from "./dates";
 import { insertCaptureLine } from "./parser";
@@ -140,7 +140,7 @@ export function collectLogs(app: App, settings: DashboardSettings): LogEntry[] {
     const rating = typeof fm["rating"] === "number" ? (fm["rating"] as number) : undefined;
     const detail = type.fields
       .filter((f) => ["text", "choice", "multi"].includes(f.kind) && f.key !== "why")
-      .flatMap((f) => asList(fm[f.key]).map(linkTarget))
+      .flatMap((f) => asList(fm[f.key]).map((v) => (/^https?:\/\//i.test(v) ? hostOf(v) : linkTarget(v))))
       .filter(Boolean)
       .slice(0, 3)
       .join(" · ");

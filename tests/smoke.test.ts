@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeAll, describe, expect, it } from "vitest";
-import { Modal, Notice, TFile, installDomHelpers } from "./obsidian-mock";
+import { Modal, Notice, TFile, TFolder, installDomHelpers } from "./obsidian-mock";
 import DashboardPlugin from "../src/main";
 import { addDays, isoDate } from "../src/dates";
 import { LogModal, QuickThoughtModal } from "../src/modals";
@@ -19,6 +19,7 @@ interface Fx { file: TFile; content: string; fm?: Record<string, unknown> }
 
 function makeApp() {
   const files = new Map<string, Fx>();
+  const folders = new Set<string>();
   const add = (path: string, content: string, fm?: Record<string, unknown>, ageDays = 0) => {
     const f = new TFile(path);
     f.stat.mtime = Date.now() - ageDays * DAY;
@@ -57,12 +58,13 @@ function makeApp() {
   };
   const app: any = {
     files,
+    folders,
     opened: [] as string[],
     openedState: [] as any[],
     vault: {
       getFiles: () => [...files.values()].map((x) => x.file),
       getMarkdownFiles: () => [...files.values()].map((x) => x.file).filter((f) => f.extension === "md"),
-      getAbstractFileByPath: (p: string) => files.get(p)?.file ?? null,
+      getAbstractFileByPath: (p: string) => files.get(p)?.file ?? (folders.has(p) ? new TFolder(p) : null),
       getFileByPath: (p: string) => files.get(p)?.file ?? null,
       cachedRead: async (f: TFile) => files.get(f.path)!.content,
       read: async (f: TFile) => files.get(f.path)!.content,
@@ -71,7 +73,7 @@ function makeApp() {
       create: async (p: string, c: string) => add(p, c, parseFm(c)),
       createBinary: async (p: string, _b: ArrayBuffer) => add(p, "binary", undefined),
       getAllFolders: () => [],
-      createFolder: async () => {},
+      createFolder: async (p: string) => { folders.add(p); },
       on: () => ({}),
     },
     metadataCache: {
@@ -147,7 +149,7 @@ describe("plugin smoke test", () => {
 
   it("renders every page without errors", async () => {
     const types = Object.keys((ctx.plugin as any).views);
-    expect(types.length).toBe(12);
+    expect(types.length).toBe(13);
     for (const t of types) {
       const state = t.endsWith("overview") ? { path: "Plans/Autumn market stall.md" } : undefined;
       const v = await render(ctx.plugin, ctx.app, t, state);
@@ -684,7 +686,13 @@ describe("plugin smoke test", () => {
       constructor(public app?: any, container?: any, public owner?: any) {
         if (mode === "throw" && owner) throw new Error("boom");
         this.containerEl = container;
-        this.editor = { replaceSelection: (t: string) => { this.value += t; this.onUpdate({}, true); }, focus: () => { this.focused = true; } };
+        this.editor = {
+          replaceSelection: (t: string) => { this.value += t; this.onUpdate({}, true); },
+          focus: () => { this.focused = true; },
+          getCursor: (w: string) => ({ line: w === "from" ? 0 : this.value.split("\n").length - 1 }),
+          getLine: (n: number) => this.value.split("\n")[n],
+          setLine: (n: number, t: string) => { const l = this.value.split("\n"); l[n] = t; this.value = l.join("\n"); this.onUpdate({}, true); },
+        };
         if (owner) made.push(this);
       }
       get() { return mode === "mismatch" ? this.value + "!" : this.value; }
@@ -1093,6 +1101,311 @@ describe("plugin smoke test", () => {
     // The wishlist is not part of "all todos", so it is left exactly as it was.
     expect(ctx.files.get("00. PRIMARY FOLDER/Wishlist.md")!.content).toMatch(/- \[ \] New lens/);
     expect(ctx.files.get("00. PRIMARY FOLDER/Wishlist.md")!.content).toMatch(/- \[ \] Standing desk/);
+  });
+
+  // ---------------------------------------------------------------- Cookbook
+
+  const cookbookType = () => ctx.plugin.settings.logTypes.find((t) => t.id === "cooked")!;
+  const richBoxes = (m: any) => [...m.contentEl.querySelectorAll(".pd-rich")] as HTMLElement[];
+  const barBtn = (box: HTMLElement, label: string) => [...box.querySelectorAll(".pd-rich-btn")].find((b) => b.textContent === label) as HTMLElement;
+  const selectAll = (ta: HTMLTextAreaElement) => { ta.selectionStart = 0; ta.selectionEnd = ta.value.length; };
+  const typeInto = (ta: HTMLTextAreaElement, v: string) => { ta.value = v; ta.selectionStart = ta.selectionEnd = v.length; fire(ta, "input"); };
+  const pressEnter = (ta: HTMLTextAreaElement) => fire(ta, "keydown", { key: "Enter" });
+  const pressTab = (ta: HTMLTextAreaElement, shift = false) => fire(ta, "keydown", { key: "Tab", shiftKey: shift });
+
+  it("a Cookbook folder is made when the plugin loads, and the folder is a setting", async () => {
+    expect(ctx.plugin.settings.cookbookFolder).toBe("Cookbook");
+    expect(ctx.app.folders.has("Cookbook")).toBe(true);
+    ctx.plugin.settings.cookbookFolder = "Kitchen/Recipes";
+    await ctx.plugin.ensureCookbookFolder();
+    expect(ctx.app.folders.has("Kitchen/Recipes")).toBe(true);
+    expect(ctx.app.folders.has("Kitchen")).toBe(true); // parents too
+    ctx.plugin.settings.cookbookFolder = "";
+    const before = ctx.app.folders.size;
+    await ctx.plugin.ensureCookbookFolder(); // empty means: no folder of its own
+    expect(ctx.app.folders.size).toBe(before);
+    expect(ctx.plugin.logFolder(cookbookType())).toBe(ctx.plugin.settings.logsFolder);
+    ctx.plugin.settings.cookbookFolder = "Cookbook";
+  });
+
+  it("the old 'Cooked' form in saved settings becomes the Cookbook, once", async () => {
+    const { app } = makeApp();
+    const oldCooked = { id: "cooked", label: "Cooked", icon: "cooking-pot", category: "Recipes", nameLabel: "Dish", fields: [{ key: "rating", label: "Rating", kind: "rating" }], bodyLabel: "What I did" };
+    const types = JSON.parse(JSON.stringify(ctx.plugin.settings.logTypes));
+    types[types.findIndex((t: any) => t.id === "cooked")] = oldCooked;
+    types.find((t: any) => t.id === "book").label = "My books"; // another type the user changed
+    const first = new DashboardPlugin(app, {} as any);
+    (first as any).store = { logTypes: types };
+    await first.onload();
+    const cooked = first.settings.logTypes.find((t) => t.id === "cooked")!;
+    expect(cooked).toMatchObject({ label: "Cookbook", nameLabel: "Recipe name" });
+    expect(cooked.fields.map((f) => f.key)).toEqual(["source", "ingredients", "instructions"]);
+    expect(first.settings.logTypes.find((t) => t.id === "book")!.label).toBe("My books"); // untouched
+    expect(first.settings.migrations).toContain("cookbook-v1");
+    // Edited later in settings: kept, not replaced again.
+    first.settings.logTypes.find((t) => t.id === "cooked")!.label = "Recipe box";
+    await first.saveSettings();
+    const again = new DashboardPlugin(app, {} as any);
+    (again as any).store = JSON.parse(JSON.stringify(first.settings));
+    await again.onload();
+    expect(again.settings.logTypes.find((t) => t.id === "cooked")!.label).toBe("Recipe box");
+  });
+
+  it("the Cookbook form is a name, a source link, and two list boxes, with no rating or date", async () => {
+    const m = new LogModal(ctx.app, ctx.plugin, "cooked");
+    m.open();
+    const labels = [...m.contentEl.querySelectorAll(".pd-field-label")].map((e) => e.textContent);
+    expect(labels).toEqual(["Recipe name", "Source link", "Ingredients", "Instructions"]);
+    expect(m.contentEl.querySelector(".pd-num")).toBeNull(); // no rating buttons
+    expect(m.contentEl.querySelector("input[type=date]")).toBeNull();
+    expect((m.contentEl.querySelectorAll("input[type=text]")[1] as HTMLInputElement).placeholder).toBe("https://...");
+    expect(richBoxes(m)).toHaveLength(2);
+    for (const box of richBoxes(m)) expect([...box.querySelectorAll(".pd-rich-btn")].map((b) => b.textContent)).toEqual(["Bullets", "Numbered"]);
+    expect(m.contentEl.querySelector(".pd-type-label, .pd-typebtn.is-active")!.textContent).toBe("Cookbook");
+    m.close();
+  });
+
+  it("bullets and numbers: buttons, Enter keeps the list going, Tab indents, and it saves as a recipe note in the Cookbook folder", async () => {
+    const m = new LogModal(ctx.app, ctx.plugin, "cooked");
+    m.open();
+    const [name, source] = m.contentEl.querySelectorAll("input[type=text]") as any;
+    name.value = "Nonna's Sunday Sauce"; fire(name, "input");
+    source.value = "https://www.instagram.com/p/DemoPost1/"; fire(source, "input");
+    const [ingBox, insBox] = richBoxes(m);
+    const ing = ingBox.querySelector("textarea") as HTMLTextAreaElement;
+    const ins = insBox.querySelector("textarea") as HTMLTextAreaElement;
+
+    // Type three ingredients as plain lines, then press Bullets.
+    typeInto(ing, "2 cans tomatoes\n1 onion\nsalt");
+    selectAll(ing);
+    barBtn(ingBox, "Bullets").dispatchEvent(new Event("mousedown", { cancelable: true }));
+    barBtn(ingBox, "Bullets").click();
+    expect(ing.value).toBe("- 2 cans tomatoes\n- 1 onion\n- salt");
+    // Enter at the end of the last item starts a new bullet; typing fills it.
+    ing.selectionStart = ing.selectionEnd = ing.value.length;
+    const enter = pressEnter(ing);
+    expect(enter.defaultPrevented).toBe(true);
+    expect(ing.value.endsWith("- salt\n- ")).toBe(true);
+    typeInto(ing, ing.value + "basil");
+    // Tab on a list line indents it; Shift+Tab undoes it.
+    ing.selectionStart = ing.selectionEnd = ing.value.length;
+    pressTab(ing);
+    expect(ing.value.endsWith("\n\t- basil")).toBe(true);
+    pressTab(ing, true);
+    expect(ing.value.endsWith("\n- basil")).toBe(true);
+
+    // Steps as a numbered list.
+    typeInto(ins, "Simmer the tomatoes\nAdd the onion\nServe");
+    selectAll(ins);
+    barBtn(insBox, "Numbered").click();
+    expect(ins.value).toBe("1. Simmer the tomatoes\n2. Add the onion\n3. Serve");
+    ins.selectionStart = ins.selectionEnd = ins.value.length;
+    pressEnter(ins);
+    expect(ins.value.endsWith("3. Serve\n4. ")).toBe(true);
+    // Enter on the empty item ends the list.
+    const end = pressEnter(ins);
+    expect(end.defaultPrevented).toBe(true);
+    expect(ins.value.endsWith("3. Serve\n")).toBe(true);
+    // Not a list: Enter and Tab behave normally.
+    typeInto(ins, "A plain line");
+    expect(pressEnter(ins).defaultPrevented).toBe(false);
+    expect(pressTab(ins).defaultPrevented).toBe(false);
+    typeInto(ins, "1. Simmer the tomatoes\n2. Add the onion\n3. Serve");
+
+    // The preview is the note as it will be saved, in the Cookbook folder.
+    const preview = m.contentEl.querySelector(".pd-preview")!.textContent!;
+    expect(preview).toContain("source: https://www.instagram.com/p/DemoPost1/");
+    expect(preview).toContain("## Ingredients\n\n- 2 cans tomatoes\n- 1 onion\n- salt\n- basil");
+    expect(preview).toContain("## Instructions\n\n1. Simmer the tomatoes");
+    expect(m.contentEl.querySelector(".pd-preview-hint")!.textContent).toContain("Cookbook/Nonna's Sunday Sauce.md");
+    (m.contentEl.querySelector(".pd-footer .mod-cta") as HTMLElement).click();
+    await wait(30);
+
+    const saved = ctx.files.get("Cookbook/Nonna's Sunday Sauce.md")!;
+    expect(saved).toBeTruthy();
+    expect(saved.content).toContain('category:\n  - "[[Recipes]]"');
+    expect(saved.content).toContain("## Ingredients\n\n- 2 cans tomatoes");
+    expect(saved.content).toContain("## Instructions\n\n1. Simmer the tomatoes\n2. Add the onion\n3. Serve\n");
+    // It is a Cookbook entry: the Logs page finds it by its Recipes category.
+    ctx.plugin.invalidate();
+    expect(ctx.plugin.getLogs().find((l) => l.file.path === "Cookbook/Nonna's Sunday Sauce.md")!.type.label).toBe("Cookbook");
+  });
+
+  it("with Obsidian's own editor available, the list boxes use it, and the buttons change its lines", async () => {
+    const fake = fakeEditorRegistry("ok");
+    ctx.app.embedRegistry = fake.registry;
+    const m = new LogModal(ctx.app, ctx.plugin, "cooked");
+    m.open();
+    const [ingBox, insBox] = richBoxes(m);
+    expect(ingBox.querySelector("textarea")).toBeNull();
+    expect(ingBox.querySelector(".pd-rich-editor")).toBeTruthy();
+    expect(fake.made).toHaveLength(2);
+    const [ingEd, insEd] = fake.made;
+    ingEd.type("flour\nsugar");
+    barBtn(ingBox, "Bullets").click();
+    expect(ingEd.value).toBe("- flour\n- sugar");
+    barBtn(ingBox, "Bullets").click(); // again: off
+    expect(ingEd.value).toBe("flour\nsugar");
+    insEd.type("mix\nbake");
+    barBtn(insBox, "Numbered").click();
+    expect(insEd.value).toBe("1. mix\n2. bake");
+    expect(m.contentEl.querySelector(".pd-preview")!.textContent).toContain("## Instructions\n\n1. mix\n2. bake");
+    m.close(); // closing cleans the editors up
+    expect(fake.made.every((e: any) => e.destroyed)).toBe(true);
+    delete ctx.app.embedRegistry;
+
+    // An editor that cannot change lines still gets a list started.
+    const fake2 = fakeEditorRegistry("ok");
+    const proto = Object.getPrototypeOf(Object.getPrototypeOf(fake2.registry.embedByExtension.md().editMode ?? {}) ?? {});
+    void proto;
+    ctx.app.embedRegistry = fake2.registry;
+    const m2 = new LogModal(ctx.app, ctx.plugin, "cooked");
+    m2.open();
+    const [box2] = richBoxes(m2);
+    delete fake2.made[0].editor.getLine; // this editor cannot do lines
+    barBtn(box2, "Bullets").click();
+    expect(fake2.made[0].value).toBe("- ");
+    m2.close();
+    delete ctx.app.embedRegistry;
+  });
+
+  const addRecipe = (title: string, source: string, body: string, ageDays = 30) =>
+    ctx.add(`Cookbook/${title}.md`, `---\ncategory:\n  - "[[Recipes]]"\nsource: ${source}\n---\n${body}`, { category: ["[[Recipes]]"], ...(source ? { source } : {}) }, ageDays);
+  const bindRows = (v: any) => [...v.contentEl.querySelectorAll(".pd-cookbook-row")] as HTMLElement[];
+  const rowTitles = (v: any) => bindRows(v).map((r) => r.querySelector(".pd-cookbook-title")!.textContent);
+
+  it("the Cookbook page lists the recipes, shows the selected one as a clean card, and filters", async () => {
+    addRecipe("Zucchini Fritters", "https://www.instagram.com/p/Zuc1/", "## Ingredients\n\n- 2 zucchini\n\n## Instructions\n\n1. Grate and fry\n");
+    addRecipe("Apple Crumble", "Grandma's cookbook", "## Ingredients\n\n- apples\n- oats\n");
+    addRecipe("Old note without sections", "", "Just some text from long ago.");
+    ctx.plugin.invalidate();
+    const v = await render(ctx.plugin, ctx.app, "personal-dashboard-cookbook");
+    expect(v.contentEl.querySelector(".pd-nav")).toBeTruthy(); // the Home button
+    expect(v.contentEl.querySelector(".pd-title")!.textContent).toBe("Cookbook");
+    expect(rowTitles(v).filter((t: string) => ["Apple Crumble", "Old note without sections", "Zucchini Fritters"].includes(t))).toEqual(["Apple Crumble", "Old note without sections", "Zucchini Fritters"]); // by name
+    const names = bindRows(v)[0].querySelector(".pd-cookbook-title")!.textContent;
+    expect(v.contentEl.querySelector(".pd-recipe-title")!.textContent).toBe(names); // the first one is open
+    // Click Zucchini: its card has the site as a link, and the note text.
+    bindRows(v).find((r) => r.textContent!.includes("Zucchini"))!.click();
+    await wait(30);
+    expect(v.contentEl.querySelector(".pd-recipe-title")!.textContent).toBe("Zucchini Fritters");
+    const link = v.contentEl.querySelector(".pd-recipe-source a") as HTMLAnchorElement;
+    expect(link.textContent).toBe("instagram.com");
+    expect(link.getAttribute("href")).toBe("https://www.instagram.com/p/Zuc1/");
+    expect(v.contentEl.querySelector(".pd-recipe-body")!.textContent).toContain("## Ingredients\n\n- 2 zucchini");
+    // A source that is not a link is shown as text. A note with no sections still shows its text.
+    bindRows(v).find((r) => r.textContent!.includes("Apple"))!.click(); await wait(30);
+    expect(v.contentEl.querySelector(".pd-recipe-source")!.textContent).toBe("Grandma's cookbook");
+    expect(v.contentEl.querySelector(".pd-recipe-source a")).toBeNull();
+    bindRows(v).find((r) => r.textContent!.includes("Old note"))!.click(); await wait(30);
+    expect(v.contentEl.querySelector(".pd-recipe-source")).toBeNull();
+    expect(v.contentEl.querySelector(".pd-recipe-body")!.textContent).toContain("Just some text from long ago.");
+    // Search.
+    const search = v.contentEl.querySelector(".pd-cookbook-side input[type=text]") as HTMLInputElement;
+    search.value = "crumb"; fire(search, "input");
+    await wait(400);
+    expect(rowTitles(v)).toEqual(["Apple Crumble"]);
+  });
+
+  it("Logs has a Cookbook kind, and a way into the binder only while it is chosen", async () => {
+    ctx.plugin.invalidate();
+    const v = await render(ctx.plugin, ctx.app, "personal-dashboard-logs");
+    const chips = [...v.contentEl.querySelectorAll(".pd-typefilter .pd-pick")].map((b: Element) => b.textContent);
+    expect(chips).toContain("Cookbook");
+    expect(chips).not.toContain("Cooked");
+    const binder = [...v.contentEl.querySelectorAll(".pd-page-head .pd-btn")].find((b: Element) => b.textContent === "Open the Cookbook") as HTMLElement;
+    expect(binder.classList.contains("is-hidden")).toBe(true);
+    ([...v.contentEl.querySelectorAll(".pd-typefilter .pd-pick")].find((b: Element) => b.textContent === "Cookbook") as HTMLElement).click();
+    expect(binder.classList.contains("is-hidden")).toBe(false);
+    ([...v.contentEl.querySelectorAll(".pd-typefilter .pd-pick")].find((b: Element) => b.textContent === "All kinds") as HTMLElement).click();
+    expect(binder.classList.contains("is-hidden")).toBe(true);
+  });
+
+  it("printing: one recipe per page, an optional contents page, the page is put back afterwards", async () => {
+    const printed: { classes: string; pages: string[]; titles: string[] }[] = [];
+    (window as any).print = () => {
+      const root = document.body.querySelector(".pd-print-root")!;
+      printed.push({
+        classes: document.body.className,
+        pages: [...root.querySelectorAll(".pd-print-page")].map((p) => p.className.replace("pd-print-page ", "")),
+        titles: [...root.querySelectorAll("h1")].map((h) => h.textContent!),
+      });
+    };
+    const v = await render(ctx.plugin, ctx.app, "personal-dashboard-cookbook");
+    const printBtn = (label: RegExp) => [...v.contentEl.querySelectorAll(".pd-cookbook-print button")].find((b: Element) => label.test(b.textContent!)) as HTMLElement;
+    const toc = v.contentEl.querySelector(".pd-cookbook-toc input") as HTMLInputElement;
+    expect(toc.checked).toBe(true);
+
+    // Nothing picked: a message, no print.
+    Notice.messages.length = 0;
+    printBtn(/Print picked/).click(); await wait(30);
+    expect(printed).toHaveLength(0);
+    expect(Notice.messages.join(" ")).toContain("Pick at least one");
+    expect(printBtn(/Print picked/).classList.contains("is-disabled")).toBe(true);
+
+    // Pick two: a contents page, then one page each, in the order of the list.
+    const rows = bindRows(v);
+    for (const r of rows.filter((x) => /Apple|Zucchini/.test(x.textContent!))) {
+      const box = r.querySelector("input[type=checkbox]") as HTMLInputElement;
+      box.checked = true; fire(box, "change");
+    }
+    expect(v.contentEl.querySelector(".pd-cookbook-tools")!.textContent).toContain("2 picked");
+    expect(printBtn(/Print picked/).classList.contains("is-disabled")).toBe(false);
+    printBtn(/Print picked/).click(); await wait(50);
+    expect(printed).toHaveLength(1);
+    expect(printed[0].classes).toContain("pd-printing");
+    expect(printed[0].pages).toEqual(["pd-print-contents", "pd-print-recipe", "pd-print-recipe"]);
+    expect(printed[0].titles).toEqual(["Cookbook", "Apple Crumble", "Zucchini Fritters"]);
+    // The recipe pages hold the title, the source as plain text, and the note's own text.
+    const root = document.body.querySelector(".pd-print-root")!;
+    const zuc = [...root.querySelectorAll("article")].find((a) => a.querySelector("h1")!.textContent === "Zucchini Fritters")!;
+    expect(zuc.querySelector(".pd-print-source")!.textContent).toBe("https://www.instagram.com/p/Zuc1/");
+    expect(zuc.querySelector(".pd-print-body")!.textContent).toContain("1. Grate and fry");
+    // When the print dialog closes, the screen comes back.
+    window.dispatchEvent(new Event("afterprint"));
+    expect(document.body.querySelector(".pd-print-root")).toBeNull();
+    expect(document.body.className).not.toContain("pd-printing");
+
+    // The contents page can be switched off, and one recipe never gets one.
+    toc.checked = false; fire(toc, "change");
+    printBtn(/Print picked/).click(); await wait(50);
+    expect(printed[1].pages).toEqual(["pd-print-recipe", "pd-print-recipe"]);
+    window.dispatchEvent(new Event("afterprint"));
+    (v.contentEl.querySelector(".pd-recipe-actions .pd-btn") as HTMLElement).click(); await wait(50);
+    expect(printed[2].pages).toEqual(["pd-print-recipe"]);
+    window.dispatchEvent(new Event("afterprint"));
+
+    // Print all: every recipe in the binder.
+    toc.checked = true; fire(toc, "change");
+    printBtn(/Print all/).click(); await wait(50);
+    expect(printed[3].titles.slice(1)).toEqual(rowTitles(v));
+    window.dispatchEvent(new Event("afterprint"));
+    expect(document.body.querySelector(".pd-print-root")).toBeNull();
+  });
+
+  it("a phone does not get print buttons in the Cookbook, but can still read the recipes", async () => {
+    const { Platform } = await import("./obsidian-mock");
+    Platform.isMobile = true;
+    const v = await render(ctx.plugin, ctx.app, "personal-dashboard-cookbook");
+    expect(v.contentEl.querySelector(".pd-cookbook-print")).toBeNull();
+    expect([...v.contentEl.querySelectorAll(".pd-recipe-actions .pd-btn")].map((b: Element) => b.textContent)).toEqual(["Open note"]);
+    expect(bindRows(v).length).toBeGreaterThan(0);
+    expect(v.contentEl.querySelector(".pd-recipe-card")).toBeTruthy();
+    Platform.isMobile = false;
+  });
+
+  it("printing says so, and does nothing, on a phone", async () => {
+    const { Platform } = await import("./obsidian-mock");
+    Platform.isMobile = true;
+    let called = false;
+    (window as any).print = () => { called = true; };
+    Notice.messages.length = 0;
+    const ok = await (await import("../src/print")).printRecipes(ctx.plugin, [ctx.files.get("Cookbook/Apple Crumble.md")!.file as any], { contents: false });
+    expect(ok).toBe(false);
+    expect(called).toBe(false);
+    expect(Notice.messages.join(" ")).toContain("on a computer");
+    expect(document.body.querySelector(".pd-print-root")).toBeNull();
+    Platform.isMobile = false;
   });
 
   it("no unexpected error notices were shown", () => {

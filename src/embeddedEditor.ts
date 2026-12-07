@@ -5,6 +5,8 @@ export interface EmbeddedEditor {
   get(): string;
   focus(): void;
   insertAtCursor(text: string): void;
+  /** Changes every line the selection touches. Returns false if this editor cannot do it. */
+  transformLines(fn: (lines: string[]) => string[]): boolean;
   destroy(): void;
 }
 
@@ -67,6 +69,22 @@ export function createEmbeddedEditor(app: App, container: HTMLElement, value: st
       insertAtCursor: (text: string) => {
         if (typeof editor.editor?.replaceSelection === "function") editor.editor.replaceSelection(text);
         else editor.set(String(editor.get()) + text);
+      },
+      transformLines: (fn: (lines: string[]) => string[]) => {
+        const ed = editor.editor;
+        if (!ed || typeof ed.getCursor !== "function" || typeof ed.getLine !== "function" || typeof ed.setLine !== "function") return false;
+        try {
+          const from = ed.getCursor("from").line;
+          const to = ed.getCursor("to").line;
+          const lines: string[] = [];
+          for (let n = from; n <= to; n++) lines.push(ed.getLine(n));
+          const next = fn(lines);
+          if (next.length !== lines.length) return false;
+          next.forEach((text, i) => ed.setLine(from + i, text));
+          return true;
+        } catch {
+          return false;
+        }
       },
       destroy: () => {
         try { editor.destroy?.(); } catch { /* ignore */ }

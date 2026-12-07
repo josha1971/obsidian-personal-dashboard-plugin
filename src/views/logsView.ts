@@ -48,7 +48,11 @@ export class LogsView extends DashView {
     const t = head.createDiv();
     t.createDiv({ cls: "pd-kicker", text: "Everything you've logged, in one place" });
     t.createEl("h1", { cls: "pd-title", text: "Logs" });
-    iconButton(head, "plus", "Log something", () => this.plugin.openLogModal(this.typeId === "all" ? undefined : this.typeId), "mod-cta");
+    const headActions = head.createDiv({ cls: "pd-actions" });
+    const binder = iconButton(headActions, "book-marked", "Open the Cookbook", () => void this.plugin.navigate(this.leaf, "cookbook"));
+    setTooltip(binder, "Read your recipes one at a time and print them", { delay: 300 });
+    binder.toggleClass("is-hidden", this.typeId !== "cooked");
+    iconButton(headActions, "plus", "Log something", () => this.plugin.openLogModal(this.typeId === "all" ? undefined : this.typeId), "mod-cta");
 
     // Type chips
     const types = el.createDiv({ cls: "pd-chips pd-typefilter" });
@@ -61,6 +65,7 @@ export class LogsView extends DashView {
         this.typeId = id;
         types.querySelectorAll(".pd-pick").forEach((x) => x.removeClass("is-active"));
         b.addClass("is-active");
+        binder.toggleClass("is-hidden", id !== "cooked");
         this.renderList();
       });
     };

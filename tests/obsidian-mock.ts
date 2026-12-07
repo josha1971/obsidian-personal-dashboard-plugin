@@ -11,6 +11,7 @@ function applyOpts(el: HTMLElement, o?: Opts): void {
   if (o.value !== undefined) (el as HTMLInputElement).value = o.value;
   if (o.placeholder) (el as HTMLInputElement).placeholder = o.placeholder;
   if (o.title) el.title = o.title;
+  if (o.href) el.setAttribute("href", o.href);
 }
 
 export function installDomHelpers(): void {
@@ -68,12 +69,14 @@ export const normalizePath = (p: string) => p.replace(/\\/g, "/").replace(/\/+/g
 export const debounce = <T extends (...a: any[]) => any>(fn: T) => fn;
 export const setIcon = (_el: HTMLElement, _n: string) => {};
 export const setTooltip = () => {};
+export const Platform = { isMobile: false };
 
 const chain = (): any => new Proxy(function () {}, { get: () => chain(), apply: () => chain() });
 
 export class Setting {
   constructor(public el: HTMLElement) {}
-  private c: any = new Proxy({}, { get: () => (..._a: any[]) => this.c });
+  private inputEl = document.createElement("input");
+  private c: any = new Proxy({}, { get: (_t, prop) => (prop === "inputEl" ? this.inputEl : (..._a: any[]) => this.c) });
   setName() { return this; } setDesc() { return this; } setHeading() { return this; }
   addText(cb: (t: any) => void) { cb(this.c); return this; }
   addToggle(cb: (t: any) => void) { cb(this.c); return this; }

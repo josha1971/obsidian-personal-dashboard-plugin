@@ -3,7 +3,7 @@ import { insertCaptureLine, parseDuration, formatDuration } from "../src/parser"
 import { parseTaskLine, toggleLine } from "../src/tasks";
 import { parseDateToken, isoWeek, friendlyDate } from "../src/dates";
 import { isFlagged } from "../src/favorites";
-import { DEFAULT_LOG_TYPES, buildLogNote, parseLogTypes, yamlString } from "../src/logs";
+import { DEFAULT_LOG_TYPES, buildLogNote, hostOf, parseLogTypes, yamlString } from "../src/logs";
 
 // Monday 2 November 2026
 const today = new Date(2026, 10, 2, 9, 30);
@@ -445,5 +445,95 @@ describe("effort in the add box", () => {
   });
   it("an effort with no title leaves an empty title", () => {
     expect(parseQueueInput("!5")).toEqual({ title: "", effort: 5 });
+  });
+});
+
+import { continueList, indentLine, outdentLine, toggleBullets, toggleNumbered, transformSelectedLines, isListLine } from "../src/lists";
+describe("lists in the recipe form", () => {
+  it("makes bullets, and takes them off again", () => {
+    expect(toggleBullets(["flour", "2 eggs", "", "milk"])).toEqual(["- flour", "- 2 eggs", "", "- milk"]);
+    expect(toggleBullets(["- flour", "- 2 eggs"])).toEqual(["flour", "2 eggs"]);
+    expect(toggleBullets(["- flour", "eggs"])).toEqual(["- flour", "- eggs"]); // mixed: finish the list
+    expect(toggleBullets(["1. mix", "2. bake"])).toEqual(["- mix", "- bake"]); // numbers become bullets
+    expect(toggleBullets(["\tnested"])).toEqual(["\t- nested"]); // indent kept
+  });
+  it("makes numbered lists, counting per level, and takes them off again", () => {
+    expect(toggleNumbered(["mix", "bake", "", "cool"])).toEqual(["1. mix", "2. bake", "", "3. cool"]);
+    expect(toggleNumbered(["1. mix", "2. bake"])).toEqual(["mix", "bake"]);
+    expect(toggleNumbered(["- mix", "- bake"])).toEqual(["1. mix", "2. bake"]);
+    expect(toggleNumbered(["mix", "\tsift", "\tfold", "bake"])).toEqual(["1. mix", "\t1. sift", "\t2. fold", "2. bake"]);
+  });
+  it("keeps a list going on Enter", () => {
+    expect(continueList("- flour", 7, 7)).toEqual({ value: "- flour\n- ", start: 10, end: 10 });
+    expect(continueList("1. mix", 6, 6)).toEqual({ value: "1. mix\n2. ", start: 10, end: 10 });
+    expect(continueList("\t- sifted", 9, 9)).toEqual({ value: "\t- sifted\n\t- ", start: 13, end: 13 });
+    expect(continueList("* star", 6, 6)!.value).toBe("* star\n* ");
+    // In the middle of the text: the rest moves to the new item.
+    expect(continueList("- flour and sugar", 7, 7)).toEqual({ value: "- flour\n-  and sugar", start: 10, end: 10 });
+  });
+  it("renumbers the items below when one is added in the middle", () => {
+    const r = continueList("1. a\n2. b\n3. c", 4, 4)!;
+    expect(r.value).toBe("1. a\n2. \n3. b\n4. c");
+    expect(r.start).toBe(r.value.indexOf("2. ") + 3);
+  });
+  it("ends the list on an empty item, or moves out a level", () => {
+    expect(continueList("- flour\n- ", 10, 10)).toEqual({ value: "- flour\n", start: 8, end: 8 });
+    expect(continueList("1. a\n2. ", 8, 8)!.value).toBe("1. a\n");
+    expect(continueList("- a\n\t- ", 7, 7)).toEqual({ value: "- a\n- ", start: 6, end: 6 });
+  });
+  it("leaves Enter alone when it is not a list, or text is selected, or the cursor is before the marker", () => {
+    expect(continueList("plain line", 10, 10)).toBeNull();
+    expect(continueList("- flour", 2, 5)).toBeNull();
+    expect(continueList("- flour", 1, 1)).toBeNull();
+  });
+  it("indents and outdents", () => {
+    expect(indentLine("- a")).toBe("\t- a");
+    expect(outdentLine("\t- a")).toBe("- a");
+    expect(outdentLine("  - a")).toBe("- a");
+    expect(outdentLine("- a")).toBe("- a");
+    expect(isListLine("  3) x")).toBe(true);
+    expect(isListLine("not a list")).toBe(false);
+  });
+  it("applies a change to just the selected lines and keeps them selected", () => {
+    const v = "intro\nflour\neggs\noutro";
+    const r = transformSelectedLines(v, 7, 14, toggleBullets);
+    expect(r.value).toBe("intro\n- flour\n- eggs\noutro");
+    expect(r.value.slice(r.start, r.end)).toBe("- flour\n- eggs");
+    // A cursor with no selection acts on its own line.
+    expect(transformSelectedLines("a\nb\nc", 2, 2, toggleNumbered).value).toBe("a\n1. b\nc");
+  });
+});
+
+describe("cookbook note", () => {
+  const cookbook = DEFAULT_LOG_TYPES.find((t) => t.id === "cooked")!;
+  const opts = { now: today, categoryProperty: "category" };
+  it("is the Cookbook, filed under Recipes, asking for a name, a link, ingredients and instructions", () => {
+    expect(cookbook).toMatchObject({ label: "Cookbook", category: "Recipes", nameLabel: "Recipe name" });
+    expect(cookbook.fields.map((f) => [f.key, f.kind])).toEqual([["source", "text"], ["ingredients", "richtext"], ["instructions", "richtext"]]);
+  });
+  it("saves the link as a property and the lists in the note body under headings", () => {
+    const n = buildLogNote(cookbook, "Pasta alla Vittorio", { source: "https://www.instagram.com/p/abc123/", ingredients: "- 200g pasta\n- 2 eggs", instructions: "1. Boil the pasta\n2. Mix with eggs" }, "", opts);
+    expect(n.filename).toBe("Pasta alla Vittorio.md");
+    expect(n.content).toBe(
+      [
+        "---", "created: 2026-11-02T09:30:00", "category:", '  - "[[Recipes]]"', "source: https://www.instagram.com/p/abc123/", "---",
+        "## Ingredients", "", "- 200g pasta", "- 2 eggs", "", "## Instructions", "", "1. Boil the pasta", "2. Mix with eggs", "",
+      ].join("\n"),
+    );
+  });
+  it("leaves out sections and properties that are empty", () => {
+    const n = buildLogNote(cookbook, "Toast", { source: "", ingredients: "   ", instructions: "Toast the bread." }, "", opts);
+    expect(n.content).toBe('---\ncreated: 2026-11-02T09:30:00\ncategory:\n  - "[[Recipes]]"\n---\n## Instructions\n\nToast the bread.\n');
+    expect(buildLogNote(cookbook, "Empty", {}, "", opts).content).toBe('---\ncreated: 2026-11-02T09:30:00\ncategory:\n  - "[[Recipes]]"\n---\n');
+  });
+  it("a rich field can use its label as the heading, and extra body text goes after the sections", () => {
+    const t = { id: "x", label: "X", icon: "x", category: "Xs", nameLabel: "N", fields: [{ key: "notes", label: "Notes", kind: "richtext" as const }] };
+    expect(buildLogNote(t, "A", { notes: "hello" }, "tail", opts).content).toContain("## Notes\n\nhello\n\ntail\n");
+    expect(parseLogTypes(JSON.stringify([t])).types).toHaveLength(1); // the new field kind is accepted
+  });
+  it("shows a link as its site", () => {
+    expect(hostOf("https://www.instagram.com/p/abc/?hl=en")).toBe("instagram.com");
+    expect(hostOf("http://norecipes.example.org/a#b")).toBe("norecipes.example.org");
+    expect(hostOf("Nonna's notebook")).toBe("Nonna's notebook");
   });
 });

@@ -1,6 +1,6 @@
 import { Notice, Plugin, TAbstractFile, TFile, WorkspaceLeaf, debounce, normalizePath } from "obsidian";
 import { DEFAULT_SETTINGS, DashboardSettings, DashboardSettingTab } from "./settings";
-import { NAV, PAGE_TYPES, PageId, VIEW_CHOOSE, VIEW_QUEUE, VIEW_GARDEN, VIEW_HOME, VIEW_LIBRARY, VIEW_LOGS, VIEW_LOOKBACK, VIEW_OVERVIEW, VIEW_REVIEW, VIEW_SEARCH, VIEW_TASKS, VIEW_WRITE } from "./constants";
+import { NAV, PAGE_TYPES, PageId, VIEW_CHOOSE, VIEW_COOKBOOK, VIEW_QUEUE, VIEW_GARDEN, VIEW_HOME, VIEW_LIBRARY, VIEW_LOGS, VIEW_LOOKBACK, VIEW_OVERVIEW, VIEW_REVIEW, VIEW_SEARCH, VIEW_TASKS, VIEW_WRITE } from "./constants";
 import { HomeView } from "./views/homeView";
 import { WriteView } from "./views/writeView";
 import { SearchView } from "./views/searchView";
@@ -12,6 +12,7 @@ import { LibraryView, LibraryState } from "./views/libraryView";
 import { OverviewView } from "./views/overviewView";
 import { TasksView } from "./views/tasksView";
 import { QueueView } from "./views/queueView";
+import { CookbookView } from "./views/cookbookView";
 import { QueueItemModal } from "./queueModal";
 import { LogsView } from "./views/logsView";
 import { CaptureModal, LogModal, QuickThoughtModal } from "./modals";
@@ -46,6 +47,7 @@ export default class DashboardPlugin extends Plugin {
     this.registerView(VIEW_TASKS, (leaf) => new TasksView(leaf, this));
     this.registerView(VIEW_LOGS, (leaf) => new LogsView(leaf, this));
     this.registerView(VIEW_QUEUE, (leaf) => new QueueView(leaf, this));
+    this.registerView(VIEW_COOKBOOK, (leaf) => new CookbookView(leaf, this));
     this.registerView(VIEW_WRITE, (leaf) => new WriteView(leaf, this));
     this.registerView(VIEW_SEARCH, (leaf) => new SearchView(leaf, this));
     this.registerView(VIEW_REVIEW, (leaf) => new ReviewView(leaf, this));
@@ -148,7 +150,10 @@ export default class DashboardPlugin extends Plugin {
       }),
     );
     this.registerEvent(this.app.vault.on("delete", (f) => { this.queueHashes.delete(f.path); }));
-    this.app.workspace.onLayoutReady(() => void this.rememberAllQueue());
+    this.app.workspace.onLayoutReady(() => {
+      void this.rememberAllQueue();
+      void this.ensureCookbookFolder();
+    });
   }
 
   onunload(): void {
@@ -168,6 +173,15 @@ export default class DashboardPlugin extends Plugin {
       const src = this.settings.logTypes.find((t) => t.id === "cooked")?.fields.find((f) => f.key === "source");
       if (src) delete src.suggest;
       this.settings.migrations = [...(this.settings.migrations ?? []), "cooked-source-no-suggest"];
+      if (saved) await this.saveData(this.settings);
+    }
+    // One-time: "Cooked" becomes the "Cookbook" form (name, source link, ingredients, instructions). The saved copy of the log types would
+    // otherwise keep the old form. Runs once, so a later edit to the Cookbook type in settings is kept.
+    if (!this.settings.migrations?.includes("cookbook-v1")) {
+      const fresh = DEFAULT_SETTINGS.logTypes.find((t) => t.id === "cooked");
+      const at = this.settings.logTypes.findIndex((t) => t.id === "cooked");
+      if (fresh && at >= 0) this.settings.logTypes[at] = JSON.parse(JSON.stringify(fresh));
+      this.settings.migrations = [...(this.settings.migrations ?? []), "cookbook-v1"];
       if (saved) await this.saveData(this.settings);
     }
     if (this.settings.libraryState) Object.assign(this.libraryState, this.settings.libraryState);
@@ -774,8 +788,24 @@ export default class DashboardPlugin extends Plugin {
     return file;
   }
 
-  async saveLog(filename: string, content: string, _type: LogType): Promise<TFile> {
-    return this.createNote(filename, content);
+  /** Where a new log of this type is saved. Recipes have their own folder. */
+  logFolder(type: LogType): string {
+    return type.id === "cooked" && this.settings.cookbookFolder.trim() ? this.settings.cookbookFolder.trim() : this.settings.logsFolder;
+  }
+
+  async saveLog(filename: string, content: string, type: LogType): Promise<TFile> {
+    return this.createNote(filename, content, this.logFolder(type));
+  }
+
+  /** Makes the Cookbook folder if it is missing. Runs when the plugin loads and when the setting changes. */
+  async ensureCookbookFolder(): Promise<void> {
+    const folder = normalizePath(this.settings.cookbookFolder.trim());
+    if (!folder || folder === "/") return;
+    try {
+      await ensureFolder(this.app, folder);
+    } catch (e) {
+      new Notice(`Could not create the Cookbook folder "${folder}": ${(e as Error).message}`);
+    }
   }
 
   /**

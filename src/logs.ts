@@ -1,6 +1,10 @@
 import { clockName, isoDate, isoDateTime } from "./dates";
 
-export type FieldKind = "text" | "longtext" | "number" | "rating" | "date" | "choice" | "multi";
+/**
+ * "richtext" is a box for lists and longer writing (bullets, numbered steps). It is saved in the
+ * note body under a heading, not as a property.
+ */
+export type FieldKind = "text" | "longtext" | "richtext" | "number" | "rating" | "date" | "choice" | "multi";
 
 export interface LogField {
   key: string;
@@ -15,6 +19,9 @@ export interface LogField {
   link?: boolean;
   /** Only show this field once the named field has a value (used for "why"). */
   showIf?: string;
+  /** For "richtext": the heading the text is saved under in the note, e.g. "Ingredients". Defaults to the label. */
+  heading?: string;
+  placeholder?: string;
 }
 
 export interface LogType {
@@ -97,13 +104,12 @@ export const DEFAULT_LOG_TYPES: LogType[] = [
     bodyLabel: "What to order next time",
   },
   {
-    id: "cooked", label: "Cooked", icon: "cooking-pot", category: "Recipes", nameLabel: "Dish",
+    id: "cooked", label: "Cookbook", icon: "book-marked", category: "Recipes", nameLabel: "Recipe name",
     fields: [
-      { key: "source", label: "Recipe from", kind: "text", hint: "Book, site or 'made it up'" },
-      { key: "servings", label: "Servings", kind: "number" },
-      RATING, WHY, WITH, WHEN,
+      { key: "source", label: "Source link", kind: "text", placeholder: "https://...", hint: "Optional. Paste a link, like an Instagram post or a website" },
+      { key: "ingredients", label: "Ingredients", kind: "richtext", heading: "Ingredients", placeholder: "One per line. Use the Bullets button for a list." },
+      { key: "instructions", label: "Instructions", kind: "richtext", heading: "Instructions", placeholder: "One step per line. Use the Numbered button for steps." },
     ],
-    bodyLabel: "What I did / what to change",
   },
   {
     id: "drink", label: "Drink made", icon: "wine", category: "Drinks", nameLabel: "Drink",
@@ -150,7 +156,13 @@ function asLink(v: string): string {
 }
 
 function isEmpty(v: LogValue): boolean {
-  return v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
+  return v === undefined || (typeof v === "string" && v.trim() === "") || (Array.isArray(v) && v.length === 0);
+}
+
+/** "https://www.instagram.com/p/abc/" -> "instagram.com". Anything that is not a web link comes back unchanged. */
+export function hostOf(value: string): string {
+  const m = /^https?:\/\/(?:www\.)?([^/?#\s]+)/i.exec(value.trim());
+  return m ? m[1] : value;
 }
 
 function scalar(field: LogField, v: string | number): string {
@@ -186,9 +198,14 @@ export function buildLogNote(
   }
   lines.push(`${opts.categoryProperty}:`, `  - ${JSON.stringify(asLink(type.category))}`);
 
+  const sections: string[] = [];
   for (const f of type.fields) {
     const v = values[f.key];
     if (isEmpty(v)) continue;
+    if (f.kind === "richtext") {
+      sections.push(`## ${f.heading ?? f.label}\n\n${String(v).trim()}`);
+      continue;
+    }
     if (Array.isArray(v)) {
       lines.push(`${f.key}:`);
       for (const item of v) lines.push(`  - ${JSON.stringify(f.link ? asLink(item) : item)}`);
@@ -198,7 +215,8 @@ export function buildLogNote(
   }
   lines.push("---");
   const trimmed = body.trim();
-  const content = lines.join("\n") + "\n" + (trimmed ? `${trimmed}\n` : "");
+  const text = [...sections, ...(trimmed ? [trimmed] : [])].join("\n\n");
+  const content = lines.join("\n") + "\n" + (text ? `${text}\n` : "");
   return { filename: `${titleFor(type, name, opts.now)}.md`, content };
 }
 
@@ -224,7 +242,7 @@ export function parseLogTypes(json: string): { types?: LogType[]; error?: string
       if (!f || typeof f.key !== "string" || typeof f.label !== "string" || typeof f.kind !== "string") {
         return { error: `A field in "${t.id}" needs key, label and kind.` };
       }
-      if (!["text", "longtext", "number", "rating", "date", "choice", "multi"].includes(f.kind)) {
+      if (!["text", "longtext", "richtext", "number", "rating", "date", "choice", "multi"].includes(f.kind)) {
         return { error: `Field "${f.key}" in "${t.id}" has an unknown kind "${f.kind}".` };
       }
     }

@@ -4,6 +4,7 @@ import { LogEntry, asList, linkTarget } from "./store";
 import { LogField, LogType, LogValues, RATING_LABELS, buildLogNote } from "./logs";
 import { isoDate, addDays } from "./dates";
 import { renderCaptureBox } from "./ui";
+import { RichField, renderRichField } from "./richField";
 import { buildQuickThought } from "./notes";
 
 /** Just a text box. Saves a note named with the date and time in the Quick Thoughts folder. */
@@ -77,6 +78,7 @@ export class LogModal extends Modal {
   private previewEl!: HTMLElement;
   private formEl!: HTMLElement;
   private showIfEls: { el: HTMLElement; key: string }[] = [];
+  private richFields: RichField[] = [];
 
   constructor(app: App, private plugin: DashboardPlugin, typeId?: string) {
     super(app);
@@ -100,11 +102,15 @@ export class LogModal extends Modal {
   }
 
   onClose(): void {
+    for (const r of this.richFields) r.destroy();
+    this.richFields = [];
     this.contentEl.empty();
   }
 
   private render(): void {
     const { contentEl } = this;
+    for (const r of this.richFields) r.destroy();
+    this.richFields = [];
     contentEl.empty();
 
     const picker = contentEl.createDiv({ cls: "pd-typepicker" });
@@ -206,13 +212,22 @@ export class LogModal extends Modal {
 
     switch (field.kind) {
       case "text": {
-        const input = wrap.createEl("input", { type: "text", cls: "pd-input" });
+        const input = wrap.createEl("input", { type: "text", cls: "pd-input", attr: field.placeholder ? { placeholder: field.placeholder } : {} });
         input.value = String(v[field.key] ?? "");
         input.addEventListener("input", () => this.set(field.key, input.value));
         if (field.suggest) {
           const sugg = suggestionsFor(this.entries, this.type, field);
           if (sugg.length) this.chipRow(wrap, sugg, (o) => input.value === o, (o) => { input.value = o; this.set(field.key, o); });
         }
+        break;
+      }
+      case "richtext": {
+        const rf = renderRichField(wrap, this.plugin, {
+          value: String(v[field.key] ?? ""),
+          placeholder: field.placeholder,
+          onChange: (text) => this.set(field.key, text),
+        });
+        this.richFields.push(rf);
         break;
       }
       case "longtext": {
@@ -313,7 +328,7 @@ export class LogModal extends Modal {
   private updatePreview(): void {
     const b = this.built();
     this.previewEl.setText(b.content);
-    const folder = this.plugin.settings.logsFolder;
+    const folder = this.plugin.logFolder(this.type);
     this.previewHint.setText(`Will be saved as ${folder ? folder + "/" : ""}${b.filename}. This is the note exactly as it will appear. Nothing is hidden.`);
   }
 

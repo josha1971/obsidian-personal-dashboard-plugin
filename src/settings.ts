@@ -20,6 +20,8 @@ export interface DashboardSettings {
   decisionCategory: string;
   letterCategory: string;
   writeCategory: string;
+  /** Recipes saved from the Cookbook form go in this folder. Created on load if it is missing. Empty means "New notes go in". */
+  cookbookFolder: string;
   /** The running daily log the Today button opens. Each day is added at the top. */
   dailyLogPath: string;
   /** Try Obsidian's own editor (Live Preview) in the Queue pop-up. Falls back to a simple text box by itself. */
@@ -68,6 +70,7 @@ export const DEFAULT_SETTINGS: DashboardSettings = {
   letterCategory: "Letters",
   writeCategory: "Writing",
   clipboardCategory: "Clipboard",
+  cookbookFolder: "Cookbook",
   dailyLogPath: "00. PRIMARY FOLDER/Running Daily Log.md",
   queueLiveEditor: true,
   queueFolder: "",
@@ -126,6 +129,18 @@ export class DashboardSettingTab extends PluginSettingTab {
       await this.plugin.saveSettings();
     };
 
+    new Setting(containerEl).setName("Cookbook").setHeading();
+    new Setting(containerEl)
+      .setName("Cookbook folder")
+      .setDesc("Recipes saved from the Cookbook form go in this folder. It is created when the plugin loads if it does not exist. Recipes already elsewhere stay where they are and still show up, because the Cookbook finds them by their Recipes category. Leave empty to use the \"New notes go in\" folder.")
+      .addText((t) => {
+        const make = () => void this.plugin.ensureCookbookFolder();
+        t.setPlaceholder("Cookbook").setValue(s.cookbookFolder).onChange(async (v) => { s.cookbookFolder = v.trim().replace(/^\/+|\/+$/g, ""); await save(); });
+        // Make the folder when you finish typing or pick one, not on every keystroke.
+        t.inputEl.addEventListener("blur", make);
+        new PathSuggest(this.app, t.inputEl, "folder", async (path) => { s.cookbookFolder = path; await save(); make(); });
+      });
+
     new Setting(containerEl).setName("Daily log").setHeading();
     new Setting(containerEl)
       .setName("Running daily log note")
@@ -145,8 +160,8 @@ export class DashboardSettingTab extends PluginSettingTab {
       });
 
     new Setting(containerEl)
-      .setName("Use Obsidian's own editor in the Queue pop-up")
-      .setDesc("Shows the item's notes in the real editor, with the rendered markdown as you type. This relies on parts of Obsidian that are not officially documented. If it does not work in your version it falls back to a simple text box by itself. Turn this off to always use the simple text box.")
+      .setName("Use Obsidian's own editor in pop-ups")
+      .setDesc("Shows the Queue item notes and the Cookbook ingredient and instruction boxes in the real editor, with the rendered markdown as you type. This relies on parts of Obsidian that are not officially documented. If it does not work in your version it falls back to a simple text box by itself. Turn this off to always use the simple text box.")
       .addToggle((t) => t.setValue(s.queueLiveEditor).onChange(async (on) => { s.queueLiveEditor = on; await save(); }));
 
     new Setting(containerEl).setName("Capture").setHeading();

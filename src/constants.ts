@@ -1,6 +1,7 @@
 export const VIEW_HOME = "personal-dashboard-home";
 export const VIEW_TASKS = "personal-dashboard-tasks";
 export const VIEW_QUEUE = "personal-dashboard-queue";
+export const VIEW_COOKBOOK = "personal-dashboard-cookbook";
 export const VIEW_LOGS = "personal-dashboard-logs";
 export const VIEW_WRITE = "personal-dashboard-write";
 export const VIEW_SEARCH = "personal-dashboard-search";
@@ -11,13 +12,14 @@ export const VIEW_LOOKBACK = "personal-dashboard-lookback";
 export const VIEW_CHOOSE = "personal-dashboard-choose";
 export const VIEW_OVERVIEW = "personal-dashboard-overview";
 
-export type PageId = "home" | "queue" | "write" | "tasks" | "search" | "library" | "logs" | "garden" | "review" | "lookback" | "choose" | "overview";
+export type PageId = "home" | "queue" | "cookbook" | "write" | "tasks" | "search" | "library" | "logs" | "garden" | "review" | "lookback" | "choose" | "overview";
 
 /** The pages shown in the navigation bar, in order. */
 export const NAV: { id: PageId; label: string; icon: string; type: string; tip: string }[] = [
   { id: "home", label: "Home", icon: "layout-dashboard", type: VIEW_HOME, tip: "Today at a glance" },
   { id: "write", label: "Write", icon: "pencil", type: VIEW_WRITE, tip: "Freewrite, prompts from your own notes, unfinished drafts" },
   { id: "queue", label: "Queue", icon: "list-todo", type: VIEW_QUEUE, tip: "Your to-dos, one note each, sorted by status" },
+  { id: "cookbook", label: "Cookbook", icon: "book-marked", type: VIEW_COOKBOOK, tip: "Your recipes, ready to read and print" },
   { id: "tasks", label: "Checkbox tasks", icon: "check-square", type: VIEW_TASKS, tip: "Every checkbox in the vault (the old Tasks page)" },
   { id: "search", label: "Search", icon: "search", type: VIEW_SEARCH, tip: "Notes, inbox lines and tasks together" },
   { id: "library", label: "Library", icon: "library", type: VIEW_LIBRARY, tip: "List, board and calendar over any property" },
