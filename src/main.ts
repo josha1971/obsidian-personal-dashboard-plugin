@@ -799,6 +799,30 @@ export default class DashboardPlugin extends Plugin {
     return file;
   }
 
+  /**
+   * Moves a note to the trash the way Obsidian's own delete does (following your "Deleted files" setting),
+   * then offers Undo, which puts the note's text back at the same place.
+   */
+  async trashNote(file: TFile): Promise<void> {
+    const path = file.path;
+    const name = file.basename;
+    let text: string | null = null;
+    try {
+      text = file.extension === "md" ? await this.app.vault.read(file) : null;
+    } catch { /* it cannot be read; it can still be trashed */ }
+    try {
+      await this.app.fileManager.trashFile(file);
+    } catch (e) {
+      new Notice(`Could not move "${name}" to the trash: ${(e as Error).message}`);
+      return;
+    }
+    undoNotice(`Moved "${name}" to the trash.`, async () => {
+      if (text === null) throw new Error("this kind of file can't be put back from here, so look in your trash");
+      if (this.app.vault.getAbstractFileByPath(path)) throw new Error("something else is at that place now");
+      await this.app.vault.create(path, text);
+    }, 15000);
+  }
+
   /** Where a new log of this type is saved. Recipes have their own folder. */
   logFolder(type: LogType): string {
     return type.id === "cooked" && this.settings.cookbookFolder.trim() ? this.settings.cookbookFolder.trim() : this.settings.logsFolder;

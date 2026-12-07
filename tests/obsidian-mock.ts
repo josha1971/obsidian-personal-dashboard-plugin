@@ -115,3 +115,21 @@ export class Component { load() {} unload() {} }
 export abstract class AbstractInputSuggest<T> { constructor(public app: any, _el: HTMLElement) {} close() {} setValue(_v: string) {} }
 export type ViewStateResult = unknown;
 export const MarkdownRenderer = { async render(_a: unknown, md: string, el: HTMLElement) { el.textContent = md; } };
+
+export class MenuItem {
+  title = ""; icon = ""; warning = false; handler: (() => void) | null = null;
+  setTitle(t: string) { this.title = t; return this; }
+  setIcon(i: string) { this.icon = i; return this; }
+  setWarning(w: boolean) { this.warning = w; return this; }
+  setSection(_s: string) { return this; }
+  setDisabled(_d: boolean) { return this; }
+  onClick(cb: () => void) { this.handler = cb; return this; }
+}
+export class Menu {
+  static last: Menu | null = null;
+  items: (MenuItem | "separator")[] = [];
+  addItem(cb: (i: MenuItem) => void) { const i = new MenuItem(); cb(i); this.items.push(i); return this; }
+  addSeparator() { this.items.push("separator"); return this; }
+  showAtMouseEvent(_e: MouseEvent) { Menu.last = this; return this; }
+  get entries() { return this.items.filter((i): i is MenuItem => i !== "separator"); }
+}

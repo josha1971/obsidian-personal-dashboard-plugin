@@ -426,3 +426,9 @@
 .pd-field-head { align-items: baseline; }
 .pd-field-head .pd-field-label { white-space: nowrap; flex: none; }
 .pd-field-head .pd-muted { text-align: right; }
+
+/* The ... button on a Cookbook row: shown on hover on a computer, always on a touch screen */
+.pd-cookbook-more { flex: none; width: 28px; height: 28px; padding: 0; border: none; box-shadow: none; background: transparent; color: var(--text-muted); font-size: 1.2em; line-height: 1; cursor: pointer; border-radius: 6px; opacity: 0; }
+.pd-cookbook-row:hover .pd-cookbook-more, .pd-cookbook-more:focus-visible { opacity: 1; }
+.pd-cookbook-more:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
+@media (pointer: coarse) { .pd-cookbook-more { opacity: 1; width: 36px; height: 36px; } }

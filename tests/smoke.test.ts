@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeAll, describe, expect, it } from "vitest";
-import { Modal, Notice, TFile, TFolder, installDomHelpers } from "./obsidian-mock";
+import { Menu, Modal, Notice, TFile, TFolder, installDomHelpers } from "./obsidian-mock";
 import DashboardPlugin from "../src/main";
 import { addDays, isoDate } from "../src/dates";
 import { LogModal, QuickThoughtModal } from "../src/modals";
@@ -1456,6 +1456,90 @@ describe("plugin smoke test", () => {
     expect(Notice.messages.join(" ")).toContain("on a computer");
     expect(document.body.querySelector(".pd-print-root")).toBeNull();
     Platform.isMobile = false;
+  });
+
+  const PIE = "Cookbook/Disposable Pie.md";
+  const pieRow = (v: any) => bindRows(v).find((r) => r.textContent!.includes("Disposable Pie"))!;
+  const menuTitles = () => Menu.last!.entries.map((i) => i.title);
+
+  it("right-clicking a recipe offers Open, Print and Move to trash; trash asks first; Undo puts it back", async () => {
+    addRecipe("Disposable Pie", "https://example.com/pie", "## Ingredients\n\n- 1 pie\n", 2);
+    ctx.plugin.invalidate();
+    const original = ctx.files.get(PIE)!.content;
+    const v = await render(ctx.plugin, ctx.app, "personal-dashboard-cookbook");
+
+    const ev = fire(pieRow(v), "contextmenu");
+    expect(ev.defaultPrevented).toBe(true); // Obsidian's own menu replaces the browser's
+    expect(menuTitles()).toEqual(["Open note", "Print this recipe", "Move to trash"]);
+    expect(Menu.last!.items[2]).toBe("separator"); // set apart from the safe choices
+    expect(Menu.last!.entries[2].warning).toBe(true);
+    expect(Menu.last!.entries[2].icon).toBe("trash-2");
+
+    ctx.app.opened.length = 0;
+    Menu.last!.entries[0].handler!(); await wait();
+    expect(ctx.app.opened).toEqual([PIE]);
+
+    // Asks first, and Cancel changes nothing.
+    Menu.last!.entries[2].handler!();
+    const ask = Modal.last as any;
+    expect(ask.titleEl.textContent).toBe('Move "Disposable Pie" to the trash?');
+    ([...ask.contentEl.querySelectorAll("button")].find((b: Element) => b.textContent === "Cancel") as HTMLElement).click();
+    await wait();
+    expect(ctx.files.has(PIE)).toBe(true);
+
+    // Confirming moves the note to the trash.
+    Menu.last!.entries[2].handler!();
+    ([...(Modal.last as any).contentEl.querySelectorAll("button")].find((b: Element) => b.classList.contains("mod-warning")) as HTMLElement).click();
+    await wait(30);
+    expect(ctx.files.has(PIE)).toBe(false);
+    expect(Notice.messages[Notice.messages.length - 1]).toContain('Moved "Disposable Pie" to the trash');
+
+    // It is gone from the list after a refresh, and the page still works.
+    ctx.plugin.invalidate();
+    const after = await render(ctx.plugin, ctx.app, "personal-dashboard-cookbook");
+    expect(rowTitles(after)).not.toContain("Disposable Pie");
+    expect(after.contentEl.querySelector(".pd-recipe-title")).toBeTruthy();
+
+    // Undo puts the note back exactly as it was.
+    (Notice.lastFragment!.querySelector(".pd-undo") as HTMLElement).click();
+    await wait(30);
+    expect(ctx.files.get(PIE)!.content).toBe(original);
+    ctx.plugin.invalidate();
+    expect(rowTitles(await render(ctx.plugin, ctx.app, "personal-dashboard-cookbook"))).toContain("Disposable Pie");
+  });
+
+  it("the ... button on a row opens the same menu without selecting the row", async () => {
+    ctx.files.get(PIE)!.file.stat.mtime = Date.now() - 20 * 86400000; // restored just now, so make it older: it must not be the one open
+    ctx.plugin.invalidate();
+    const v = await render(ctx.plugin, ctx.app, "personal-dashboard-cookbook");
+    const shownBefore = v.contentEl.querySelector(".pd-recipe-title")!.textContent;
+    const row = pieRow(v);
+    expect(shownBefore).not.toBe("Disposable Pie");
+    Menu.last = null;
+    (row.querySelector(".pd-cookbook-more") as HTMLElement).click();
+    await wait();
+    expect(menuTitles()).toEqual(["Open note", "Print this recipe", "Move to trash"]);
+    expect(v.contentEl.querySelector(".pd-recipe-title")!.textContent).toBe(shownBefore); // clicking ... did not open the recipe
+  });
+
+  it("on a phone the menu has no Print, and Undo refuses to overwrite something that is now in the way", async () => {
+    const { Platform } = await import("./obsidian-mock");
+    Platform.isMobile = true;
+    const v = await render(ctx.plugin, ctx.app, "personal-dashboard-cookbook");
+    fire(pieRow(v), "contextmenu");
+    expect(menuTitles()).toEqual(["Open note", "Move to trash"]);
+    Platform.isMobile = false;
+
+    await ctx.plugin.trashNote(ctx.files.get(PIE)!.file as any);
+    expect(ctx.files.has(PIE)).toBe(false);
+    ctx.add(PIE, "a different note that took its place");
+    Notice.messages.length = 0;
+    (Notice.lastFragment!.querySelector(".pd-undo") as HTMLElement).click();
+    await wait(30);
+    expect(Notice.messages.join(" ")).toContain("something else is at that place now");
+    expect(ctx.files.get(PIE)!.content).toBe("a different note that took its place"); // not overwritten
+    ctx.files.delete(PIE);
+    Notice.messages.length = 0; // that refusal was expected, so it should not count as an unexpected error below
   });
 
   it("no unexpected error notices were shown", () => {

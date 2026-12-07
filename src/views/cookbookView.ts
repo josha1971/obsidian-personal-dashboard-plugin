@@ -1,4 +1,5 @@
-import { Platform, TFile, WorkspaceLeaf, setIcon, setTooltip } from "obsidian";
+import { Menu, Platform, TFile, WorkspaceLeaf, setIcon, setTooltip } from "obsidian";
+import { ConfirmModal } from "../modals";
 import type DashboardPlugin from "../main";
 import { DashView } from "./base";
 import { VIEW_COOKBOOK } from "../constants";
@@ -92,6 +93,11 @@ export class CookbookView extends DashView {
       name.createDiv({ text: r.title, cls: "pd-cookbook-title" });
       if (r.source) name.createDiv({ text: hostOf(r.source), cls: "pd-muted pd-cookbook-host" });
       row.addEventListener("click", () => { this.selected = r.file.path; void this.refresh(); });
+      // Right-click (or the ... button, which is also how a phone gets the menu)
+      row.addEventListener("contextmenu", (e) => this.openMenu(e, r));
+      const more = row.createEl("button", { text: "\u22ef", cls: "pd-cookbook-more", attr: { "aria-label": "More options", type: "button" } });
+      setTooltip(more, "More options: open, print, move to trash", { delay: 400 });
+      more.addEventListener("click", (e) => { e.stopPropagation(); this.openMenu(e, r); });
     }
 
     // Print controls (printing is a computer thing, so a phone does not get them)
@@ -127,6 +133,30 @@ export class CookbookView extends DashView {
     }
     const text = paper.createDiv({ cls: "pd-recipe-body" });
     await MarkdownRenderer.render(this.app, body || "*No ingredients or instructions yet. Open the note to add them.*", text, current.file.path, this);
+  }
+
+  private openMenu(e: MouseEvent, r: Recipe): void {
+    e.preventDefault();
+    const menu = new Menu();
+    menu.addItem((i) => i.setTitle("Open note").setIcon("arrow-up-right").onClick(() => void this.plugin.openFile(r.file)));
+    if (!Platform.isMobile) {
+      menu.addItem((i) => i.setTitle("Print this recipe").setIcon("printer").onClick(() => void printRecipes(this.plugin, [r.file], { contents: false })));
+    }
+    menu.addSeparator();
+    menu.addItem((i) => i.setTitle("Move to trash").setIcon("trash-2").setWarning(true).onClick(() => this.confirmTrash(r)));
+    menu.showAtMouseEvent(e);
+  }
+
+  /** Asks first. The note goes to the trash, and there is an Undo right after. */
+  private confirmTrash(r: Recipe): void {
+    new ConfirmModal(this.app, {
+      title: `Move "${r.title}" to the trash?`,
+      lines: [
+        "The recipe's note goes to your trash, the same as deleting it in Obsidian's file list. You can undo it right after.",
+      ],
+      confirm: "Move to trash",
+      onConfirm: () => this.plugin.trashNote(r.file),
+    }).open();
   }
 
   private typing = 0;
