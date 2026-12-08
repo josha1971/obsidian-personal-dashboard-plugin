@@ -1,7 +1,7 @@
 {
   "id": "personal-dashboard",
   "name": "Personal Dashboard",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "minAppVersion": "1.8.7",
   "description": "A home dashboard for your vault: a to-do Queue with statuses and effort, quick capture, notes to review, favorites, a running daily log, logs for books, films and meals, and letters to your future self.",
   "author": "Josh Anderson",

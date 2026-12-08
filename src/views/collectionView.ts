@@ -42,6 +42,9 @@ abstract class CollectionView extends DashView {
   private search = "";
   private checked = new Set<string>();
   private contents = true;
+  /** On a phone the list and the entry take turns: this says the entry is showing. */
+  private detail = false;
+  private refocus = false;
 
   private items(): Item[] {
     return this.plugin
@@ -77,20 +80,27 @@ abstract class CollectionView extends DashView {
       return;
     }
 
+    // A phone has no room for both: it shows the list, and tapping an entry shows the card with a Back button.
+    const phone = Platform.isPhone || (Platform.isMobile && window.innerWidth <= 700);
+    const showList = !phone || !this.detail;
+    const showCard = !phone || this.detail;
     const layout = el.createDiv({ cls: "pd-cookbook" });
+    layout.toggleClass("is-phone", phone);
 
     // Left: find a recipe, pick some to print
-    const side = layout.createDiv({ cls: "pd-cookbook-side" });
+    const side = showList ? layout.createDiv({ cls: "pd-cookbook-side" }) : createDiv();
     const search = side.createEl("input", { type: "text", cls: "pd-input", attr: { placeholder: `Search ${this.cfg.noun[1]}` } });
     search.value = this.search;
     search.addEventListener("input", () => {
       this.search = search.value;
+      this.refocus = true;
       window.clearTimeout(this.typing);
       this.typing = window.setTimeout(() => void this.refresh(), 200);
     });
     const printable = this.cfg.printable;
     const canPrint = printable && !Platform.isMobile;
     let printPicked: HTMLElement | null = null;
+    if (this.refocus) { this.refocus = false; search.focus(); search.setSelectionRange(search.value.length, search.value.length); }
     const tools = printable ? side.createDiv({ cls: "pd-cookbook-tools" }) : null;
     if (tools) {
       tools.createSpan({ text: `${this.checked.size} picked`, cls: "pd-muted" });
@@ -122,7 +132,7 @@ abstract class CollectionView extends DashView {
       const bits = describe(r.entry);
       const sub = [r.source ? hostOf(r.source) : "", ...bits.chips, bits.rating ?? "", this.cfg.showDate ? friendlyDate(r.entry.date, today) : ""].filter(Boolean);
       if (sub.length) name.createDiv({ text: sub.join(" \u00b7 "), cls: "pd-muted pd-cookbook-host" });
-      row.addEventListener("click", () => { this.selected = r.file.path; void this.refresh(); });
+      row.addEventListener("click", () => { this.selected = r.file.path; this.detail = true; void this.refresh(); });
       // Right-click (or the ... button, which is also how a phone gets the menu)
       row.addEventListener("contextmenu", (e) => this.openMenu(e, r));
       const more = row.createEl("button", { text: "\u22ef", cls: "pd-cookbook-more", attr: { "aria-label": "More options", type: "button" } });
@@ -148,9 +158,11 @@ abstract class CollectionView extends DashView {
     }
 
     // Right: the entry, as a clean card
+    if (!showCard) return;
     const card = layout.createDiv({ cls: "pd-cookbook-main" });
     if (!current) return;
     const bar = card.createDiv({ cls: "pd-actions pd-recipe-actions" });
+    if (phone) iconButton(bar, "arrow-left", `All ${this.cfg.noun[1]}`, () => { this.detail = false; void this.refresh(); });
     if (canPrint) iconButton(bar, "printer", "Print this recipe", () => void printRecipes(this.plugin, [current.file], { contents: false }));
     iconButton(bar, "arrow-up-right", "Open note", () => void this.plugin.openFile(current.file));
     const paper = card.createDiv({ cls: "pd-recipe-card" });

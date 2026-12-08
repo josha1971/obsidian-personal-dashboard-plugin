@@ -1570,4 +1570,20 @@ describe("plugin smoke test", () => {
     const bad = Notice.messages.filter((m) => /could not|error/i.test(m));
     expect(bad).toEqual([]);
   });
+  it("on a phone a collection page shows the list, then the entry with a way back", async () => {
+    const { Platform } = await import("./obsidian-mock");
+    Platform.isMobile = true; Platform.isPhone = true;
+    const v = await render(ctx.plugin, ctx.app, "personal-dashboard-journal");
+    expect(v.contentEl.querySelector(".pd-cookbook-row")).not.toBeNull();
+    expect(v.contentEl.querySelector(".pd-recipe-card")).toBeNull();
+    (v.contentEl.querySelector(".pd-cookbook-row") as HTMLElement).click();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(v.contentEl.querySelector(".pd-cookbook-row")).toBeNull();
+    expect(v.contentEl.querySelector(".pd-recipe-card")).not.toBeNull();
+    ([...v.contentEl.querySelectorAll(".pd-recipe-actions .pd-btn")].find((b) => b.textContent === "All entries") as HTMLElement).click();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(v.contentEl.querySelector(".pd-cookbook-row")).not.toBeNull();
+    Platform.isMobile = false; Platform.isPhone = false;
+  });
+
 });

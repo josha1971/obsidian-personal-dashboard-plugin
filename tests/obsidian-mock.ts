@@ -69,7 +69,7 @@ export const normalizePath = (p: string) => p.replace(/\\/g, "/").replace(/\/+/g
 export const debounce = <T extends (...a: any[]) => any>(fn: T) => fn;
 export const setIcon = (_el: HTMLElement, _n: string) => {};
 export const setTooltip = () => {};
-export const Platform = { isMobile: false };
+export const Platform = { isMobile: false, isPhone: false };
 
 const chain = (): any => new Proxy(function () {}, { get: () => chain(), apply: () => chain() });
 

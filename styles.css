@@ -395,7 +395,13 @@
 
 @media (max-width: 700px) {
   .pd-cookbook { grid-template-columns: 1fr; gap: 18px; }
-  .pd-cookbook-list { max-height: 34vh; }
+  .pd-cookbook-list, .pd-cookbook.is-phone .pd-cookbook-list { max-height: none; overflow: visible; }
+  .pd-cookbook-row { padding: 12px 10px; border-bottom: 1px solid var(--background-modifier-border); border-radius: 0; }
+  .pd-cookbook-title { white-space: normal; }
+  .pd-cookbook-host { white-space: normal; }
+  .pd-cookbook .pd-input { font-size: 16px; }
+  .pd-recipe-title { font-size: 1.6em; }
+  .pd-recipe-actions { position: sticky; top: 0; z-index: 2; background: var(--background-primary); padding: 6px 0; }
   .pd-recipe-card { padding: 20px 18px; }
 }
 
