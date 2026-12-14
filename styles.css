@@ -442,3 +442,31 @@
 /* Collection pages: the line of mood / kind / rating under the title */
 .pd-recipe-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 12px; }
 .pd-recipe-rating { letter-spacing: 1px; color: var(--text-accent); }
+
+/* Home: the lists box has its own row, and New note sits beside the habit tracker */
+.pd-lists { margin-bottom: 16px; }
+.pd-toprow { margin-top: 0; }
+
+/* Habit tracker */
+.pd-habit-grid { display: grid; grid-template-columns: minmax(80px, 170px) minmax(0, 1fr); column-gap: 10px; row-gap: 4px; align-items: center; }
+.pd-habit-days { display: grid; grid-template-columns: repeat(var(--pd-days, 28), minmax(0, 1fr)); gap: 3px; }
+.pd-habit-dayhead { text-align: center; font-size: 10px; line-height: 1.2; color: var(--text-muted); }
+.pd-habit-dayhead.is-today { color: var(--text-normal); font-weight: var(--font-semibold); }
+.pd-habit-wd { opacity: 0.7; }
+.pd-habit-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pd-habit-link { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: transparent; border: none; box-shadow: none; padding: 2px 0; height: auto; color: var(--text-normal); text-align: left; cursor: pointer; }
+.pd-habit-link:hover { color: var(--text-accent); text-decoration: underline; }
+.pd-habit-streak { flex: none; font-size: 11px; color: var(--text-muted); background: var(--background-modifier-hover); border-radius: 8px; padding: 0 6px; }
+.pd-habit-cell { width: 100%; max-width: 26px; aspect-ratio: 1; height: auto; min-height: 0; padding: 0; justify-self: center; border-radius: 4px; border: 1px solid var(--background-modifier-border); background: var(--background-modifier-hover); box-shadow: none; cursor: pointer; }
+.pd-habit-cell:hover { border-color: var(--text-muted); }
+.pd-habit-cell.is-on { border-color: transparent; }
+.pd-habit-cell.is-today { outline: 2px solid var(--text-muted); outline-offset: 1px; }
+.pd-habit-move { flex: none; width: 20px; height: 20px; padding: 0; font-size: 9px; line-height: 1; box-shadow: none; background: transparent; border: 1px solid var(--background-modifier-border); border-radius: 4px; cursor: pointer; }
+.pd-habit-move:disabled { opacity: 0.3; cursor: default; }
+.pd-habit-foot { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--background-modifier-border); }
+.pd-habit-foot .pd-input { flex: 1; min-width: 0; }
+@media (max-width: 700px) {
+  .pd-habit-grid { grid-template-columns: minmax(70px, 110px) minmax(0, 1fr); }
+  .pd-habit-cell { max-width: none; }
+  .pd-habit-foot .pd-input { font-size: 16px; }
+}

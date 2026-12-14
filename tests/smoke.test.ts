@@ -160,7 +160,7 @@ describe("plugin smoke test", () => {
   it("Home shows Favorites under the buttons, then New note beside one two-tab box, and no garden", async () => {
     const v = await render(ctx.plugin, ctx.app, "personal-dashboard-home");
     const titles = [...v.contentEl.querySelectorAll(".pd-card-title")].map((e: Element) => e.textContent);
-    expect(titles).toEqual(["Favorites", "From past you", "New note"]);
+    expect(titles).toEqual(["Favorites", "From past you", "New note", "Habits"]);
     const kids = [...v.contentEl.children] as HTMLElement[];
     const at = (pred: (e: HTMLElement) => boolean) => kids.findIndex(pred);
     const bar = at((e) => e.classList.contains("pd-actions"));
@@ -169,6 +169,11 @@ describe("plugin smoke test", () => {
     expect(bar).toBeGreaterThanOrEqual(0);
     expect(favs).toBe(bar + 1);
     expect(top).toBeGreaterThan(favs);
+    // The lists box is a full-width row of its own, before the row with New note and Habits
+    const listsRow = at((e) => e.classList.contains("pd-lists"));
+    expect(listsRow).toBeGreaterThan(favs);
+    expect(listsRow).toBeLessThan(top);
+    expect([...kids[top].children].map((c) => c.querySelector(".pd-card-title")?.textContent)).toEqual(["New note", "Habits"]);
     const tabs = [...listsBox(v).querySelectorAll(".pd-tab")].map((b: Element) => b.textContent);
     expect(tabs[0]).toBe("Recently modified");
     expect(tabs[1]).toMatch(/^Review Clipboard\d+$/);
@@ -1584,6 +1589,44 @@ describe("plugin smoke test", () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(v.contentEl.querySelector(".pd-cookbook-row")).not.toBeNull();
     Platform.isMobile = false; Platform.isPhone = false;
+  });
+
+  it("habit tracker: add a habit, check days off, order, inactive ones are hidden", async () => {
+    const card = () => [...(document.body.querySelectorAll(".pd-habits"))].pop() as HTMLElement;
+    let v = await render(ctx.plugin, ctx.app, "personal-dashboard-home");
+    expect(v.contentEl.querySelector(".pd-habits .pd-empty")).not.toBeNull();
+    const input = v.contentEl.querySelector(".pd-habit-foot input") as HTMLInputElement;
+    input.value = "Walk"; input.dispatchEvent(new Event("input"));
+    (v.contentEl.querySelector(".pd-habit-foot .mod-cta") as HTMLElement).click();
+    await new Promise((r) => setTimeout(r, 30));
+    const walk = ctx.files.get("Habits/Walk.md")!;
+    expect(walk.content).toContain("active: true");
+    expect(walk.content).toContain("order: 1");
+    expect(ctx.app.opened).toContain("Habits/Walk.md");
+    await ctx.plugin.addHabit("Read");
+    ctx.plugin.invalidate();
+    v = await render(ctx.plugin, ctx.app, "personal-dashboard-home");
+    const names = [...v.contentEl.querySelectorAll(".pd-habit-link")].map((b) => b.textContent);
+    expect(names).toEqual(["Walk", "Read"]);
+    // today is the last box; clicking checks it off and saves it in the note
+    const first = v.contentEl.querySelectorAll(".pd-habit-days")[1].querySelectorAll(".pd-habit-cell");
+    expect(first.length).toBe(28);
+    (first[27] as HTMLElement).click();
+    await new Promise((r) => setTimeout(r, 20));
+    expect((first[27] as HTMLElement).classList.contains("is-on")).toBe(true);
+    expect((walk.fm!["checked"] as string[])).toEqual([isoDate(new Date())]);
+    (first[27] as HTMLElement).click();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(walk.fm!["checked"]).toEqual([]);
+    // order: Read before Walk after moving it up
+    await ctx.plugin.moveHabit(ctx.files.get("Habits/Read.md")!.file as any, -1);
+    expect(ctx.plugin.getHabits().map((h) => h.data.name)).toEqual(["Read", "Walk"]);
+    // inactive habits are left off Home
+    ctx.files.get("Habits/Read.md")!.fm!["active"] = false;
+    ctx.plugin.invalidate();
+    v = await render(ctx.plugin, ctx.app, "personal-dashboard-home");
+    expect([...v.contentEl.querySelectorAll(".pd-habit-link")].map((b) => b.textContent)).toEqual(["Walk"]);
+    void card;
   });
 
 });

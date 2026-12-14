@@ -29,6 +29,7 @@ import { isoDate, isoDateTime } from "./dates";
 import { addTodaySection, buildDaySection } from "./dailylog";
 import { Status, applyStatus, parseQueueInput, bodyOf, buildQueueNote, dateMs, hashText, inFolder, normalizeStatus, parseEffort, replaceBody, withoutModified } from "./queue";
 import { safeFileName } from "./logs";
+import { HabitData, buildHabitNote, cleanColor, parseActive, parseDone, parseOrder, sortHabits, toggleDay } from "./habits";
 import { DayItem, onThisDay } from "./onthisday";
 import { GardenCandidate, pickGarden } from "./garden";
 
@@ -157,6 +158,7 @@ export default class DashboardPlugin extends Plugin {
     this.app.workspace.onLayoutReady(() => {
       void this.rememberAllQueue();
       void this.ensureCookbookFolder();
+      void this.ensureHabitsFolder();
     });
   }
 
@@ -849,6 +851,67 @@ export default class DashboardPlugin extends Plugin {
 
   async saveLog(filename: string, content: string, type: LogType): Promise<TFile> {
     return this.createNote(filename, content, this.logFolder(type));
+  }
+
+  // ---- habits --------------------------------------------------------------
+
+  /** Makes the Habits folder if it is missing. */
+  async ensureHabitsFolder(): Promise<void> {
+    const folder = normalizePath(this.settings.habitsFolder.trim());
+    if (!folder || folder === "/") return;
+    try {
+      await ensureFolder(this.app, folder);
+    } catch (e) {
+      new Notice(`Could not create the Habits folder "${folder}": ${(e as Error).message}`);
+    }
+  }
+
+  /** Every habit note (active or not), in the order set by each note's order property. */
+  getHabits(): { file: TFile; data: HabitData }[] {
+    const folder = normalizePath(this.settings.habitsFolder.trim() || "Habits");
+    const out: { file: TFile; data: HabitData }[] = [];
+    for (const f of this.app.vault.getMarkdownFiles()) {
+      if (!f.path.startsWith(`${folder}/`)) continue;
+      const fm = (this.app.metadataCache.getFileCache(f)?.frontmatter ?? {}) as Record<string, unknown>;
+      out.push({
+        file: f,
+        data: { name: f.basename, active: parseActive(fm["active"]), color: cleanColor(fm["color"]), order: parseOrder(fm["order"]), done: parseDone(fm["checked"]) },
+      });
+    }
+    return sortHabits(out);
+  }
+
+  /** Makes the note for a new habit (last in the order) and opens it in a new tab. */
+  async addHabit(name: string): Promise<TFile | null> {
+    const clean = name.trim();
+    if (!clean) return null;
+    const habits = this.getHabits();
+    const next = habits.reduce((m, h) => (h.data.order < Number.MAX_SAFE_INTEGER ? Math.max(m, h.data.order) : m), 0) + 1;
+    const note = buildHabitNote(clean, next, new Date());
+    const file = await createUniqueNote(this.app, normalizePath(this.settings.habitsFolder.trim() || "Habits"), note.filename, note.content);
+    this.invalidate();
+    await this.openFile(file);
+    return file;
+  }
+
+  /** Checks a day off for a habit, or takes the check away if it was there. */
+  async toggleHabitDay(file: TFile, day: string): Promise<void> {
+    await this.app.fileManager.processFrontMatter(file, (fm) => { fm["checked"] = toggleDay(fm["checked"], day); });
+  }
+
+  /** Moves a habit up or down on Home by swapping places with its neighbour. */
+  async moveHabit(file: TFile, dir: -1 | 1): Promise<void> {
+    const all = this.getHabits();
+    const at = all.findIndex((h) => h.file.path === file.path);
+    const to = at + dir;
+    if (at < 0 || to < 0 || to >= all.length) return;
+    [all[at], all[to]] = [all[to], all[at]];
+    // Number them all 1..n so ties and missing numbers get sorted out too.
+    for (let i = 0; i < all.length; i++) {
+      if (all[i].data.order === i + 1) continue;
+      await this.app.fileManager.processFrontMatter(all[i].file, (fm) => { fm["order"] = i + 1; });
+    }
+    this.invalidate();
   }
 
   /** Makes the Cookbook folder if it is missing. Runs when the plugin loads and when the setting changes. */

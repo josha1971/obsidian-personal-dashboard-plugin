@@ -7,6 +7,7 @@ import { QueueItem, TaskItem, readInbox, taskCreatedKey } from "../store";
 import { sortQueue } from "../queue";
 import { renderQueueRow, renderQueueSetup } from "./queueView";
 import { NewNoteDraft, chip, iconButton, renderCaptureBox, renderNewNoteBox, renderTaskRow, sectionCard, starButton } from "../ui";
+import { renderHabitsCard } from "./habitsCard";
 import { letterExcerpt } from "./lookbackView";
 
 export class HomeView extends DashView {
@@ -77,11 +78,15 @@ export class HomeView extends DashView {
       keep.addEventListener("click", () => void this.plugin.keepLetter(l.file));
     }
 
-    // New note, beside one box with two lists (Recently modified, Review Clipboard)
+    // The lists box on its own full-width row
+    this.renderLists(el, today, wishes);
+
+    // Then New note (the smaller box) beside the habit tracker
     const top = el.createDiv({ cls: "pd-toprow" });
     const nn = sectionCard(top, "New note", "opens in a new tab", "pd-newnote").body;
     renderNewNoteBox(nn, this.plugin, this.draft);
-    if (!this.renderLists(top, today, wishes)) top.addClass("is-single");
+    if (this.shown("habits")) renderHabitsCard(top, this.plugin, () => void this.refresh());
+    else top.addClass("is-single");
   }
 
   /**

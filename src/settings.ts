@@ -22,6 +22,8 @@ export interface DashboardSettings {
   writeCategory: string;
   /** Recipes saved from the Cookbook form go in this folder. Created on load if it is missing. Empty means "New notes go in". */
   cookbookFolder: string;
+  /** Every habit is one note in this folder. Created on load if it is missing. */
+  habitsFolder: string;
   /** The running daily log the Today button opens. Each day is added at the top. */
   dailyLogPath: string;
   /** Try Obsidian's own editor (Live Preview) in the Queue pop-up. Falls back to a simple text box by itself. */
@@ -73,6 +75,7 @@ export const DEFAULT_SETTINGS: DashboardSettings = {
   writeCategory: "Writing",
   clipboardCategory: "Clipboard",
   cookbookFolder: "Cookbook",
+  habitsFolder: "Habits",
   dailyLogPath: "00. PRIMARY FOLDER/Running Daily Log.md",
   queueLiveEditor: true,
   queueFolder: "",
@@ -97,6 +100,7 @@ export const HOME_SECTIONS: [string, string][] = [
   ["recentLogs", "Recently modified tab"],
   ["queue", "Queue Inbox tab"],
   ["wishlist", "Wishlist tab"],
+  ["habits", "Habit tracker"],
 ];
 
 /** Type-ahead for folder or note paths. */
@@ -148,6 +152,17 @@ export class DashboardSettingTab extends PluginSettingTab {
         // Make the folder when you finish typing or pick one, not on every keystroke.
         t.inputEl.addEventListener("blur", make);
         new PathSuggest(this.app, t.inputEl, "folder", async (path) => { s.cookbookFolder = path; await save(); make(); });
+      });
+
+    new Setting(containerEl).setName("Habits").setHeading();
+    new Setting(containerEl)
+      .setName("Habits folder")
+      .setDesc("Each habit is one note in this folder. It is created when the plugin loads if it does not exist. In a habit note you can change its name, whether it is active, the heat map colour (a hex value like #2ea043) and its order on Home (a smaller number comes first). The days you checked off are saved in the note's checked property.")
+      .addText((t) => {
+        const make = () => void this.plugin.ensureHabitsFolder();
+        t.setPlaceholder("Habits").setValue(s.habitsFolder).onChange(async (v) => { s.habitsFolder = v.trim().replace(/^\/+|\/+$/g, ""); await save(); });
+        t.inputEl.addEventListener("blur", make);
+        new PathSuggest(this.app, t.inputEl, "folder", async (path) => { s.habitsFolder = path; await save(); make(); });
       });
 
     new Setting(containerEl).setName("Daily log").setHeading();

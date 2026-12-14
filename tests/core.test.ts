@@ -3,6 +3,7 @@ import { insertCaptureLine, parseDuration, formatDuration } from "../src/parser"
 import { parseTaskLine, toggleLine } from "../src/tasks";
 import { parseDateToken, isoWeek, friendlyDate } from "../src/dates";
 import { isFlagged } from "../src/favorites";
+import { cleanColor, parseDone, sortHabits, streakOf, toggleDay, windowDays } from "../src/habits";
 import { DEFAULT_LOG_TYPES, buildLogNote, formatRating, hostOf, ratingMaxOf, parseLogTypes, yamlString } from "../src/logs";
 
 // Monday 2 November 2026
@@ -556,5 +557,33 @@ describe("cookbook note", () => {
     expect(hostOf("https://www.instagram.com/p/abc/?hl=en")).toBe("instagram.com");
     expect(hostOf("http://norecipes.example.org/a#b")).toBe("norecipes.example.org");
     expect(hostOf("Nonna's notebook")).toBe("Nonna's notebook");
+  });
+});
+
+describe("habits", () => {
+  const today = new Date(2026, 11, 14);
+  it("shows the last days ending today", () => {
+    const w = windowDays(today, 3);
+    expect(w).toEqual(["2026-12-12", "2026-12-13", "2026-12-14"]);
+  });
+  it("toggles a day on and off, sorted, no repeats", () => {
+    expect(toggleDay(["2026-12-14"], "2026-12-13")).toEqual(["2026-12-13", "2026-12-14"]);
+    expect(toggleDay(["2026-12-13", "2026-12-14"], "2026-12-14")).toEqual(["2026-12-13"]);
+    expect(toggleDay(undefined, "2026-12-14")).toEqual(["2026-12-14"]);
+  });
+  it("reads days and colours leniently", () => {
+    expect([...parseDone(["2026-12-14", "junk", "2026-12-13T08:00"])].sort()).toEqual(["2026-12-13", "2026-12-14"]);
+    expect(cleanColor("#FF8800")).toBe("#ff8800");
+    expect(cleanColor("3a7")).toBe("#3a7");
+    expect(cleanColor("red")).toBe("#2ea043");
+  });
+  it("counts a streak, and today not done yet does not break it", () => {
+    expect(streakOf(new Set(["2026-12-12", "2026-12-13"]), today)).toBe(2);
+    expect(streakOf(new Set(["2026-12-12", "2026-12-13", "2026-12-14"]), today)).toBe(3);
+    expect(streakOf(new Set(["2026-12-10"]), today)).toBe(0);
+  });
+  it("sorts by order, then name", () => {
+    const mk = (name: string, order: number) => ({ data: { name, order, active: true, color: "", done: new Set<string>() } });
+    expect(sortHabits([mk("b", 2), mk("a", 2), mk("c", 1)]).map((h) => h.data.name)).toEqual(["c", "a", "b"]);
   });
 });
