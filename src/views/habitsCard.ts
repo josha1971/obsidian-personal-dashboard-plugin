@@ -1,4 +1,4 @@
-import { Platform, setTooltip } from "obsidian";
+import { setTooltip } from "obsidian";
 import type DashboardPlugin from "../main";
 import { isoDate } from "../dates";
 import { streakOf, windowDays } from "../habits";
@@ -13,8 +13,7 @@ const WEEKDAY = ["S", "M", "T", "W", "T", "F", "S"];
 export function renderHabitsCard(parent: HTMLElement, plugin: DashboardPlugin, redraw: () => void): HTMLElement {
   const { card, body, head } = sectionCard(parent, "Habits", "", "pd-tone-green pd-habits", { plugin, id: "habits" });
   const today = new Date();
-  const phone = Platform.isPhone || (Platform.isMobile && window.innerWidth <= 700);
-  const days = windowDays(today, phone ? 14 : 28);
+  const days = windowDays(today, 10);
   const todayKey = isoDate(today);
   const habits = plugin.getHabits().filter((h) => h.data.active);
   const sub = head.querySelector(".pd-card-sub") ?? head.createSpan({ cls: "pd-card-sub" });

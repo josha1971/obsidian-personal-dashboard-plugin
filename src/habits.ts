@@ -80,9 +80,39 @@ export function buildHabitNote(name: string, order: number, now: Date): { filena
     "checked: []",
     "---",
     "",
+    "## History",
+    "",
+    HISTORY_BLOCK,
+    "",
     "## Progress notes",
     "",
     "",
   ].join("\n");
   return { filename: `${safeFileName(clean) || "Habit"}.md`, content };
 }
+
+/** The longest run of days in a row, ever. */
+export function bestStreak(done: Set<string>): number {
+  const days = [...done].sort();
+  let best = 0, run = 0, prev = "";
+  for (const d of days) {
+    run = prev && isoDate(addDays(new Date(`${prev}T00:00:00`), 1)) === d ? run + 1 : 1;
+    best = Math.max(best, run);
+    prev = d;
+  }
+  return best;
+}
+
+/** Columns of weeks (Sunday to Saturday), ending with the week of today. A day after today is null. */
+export function weekGrid(today: Date, weeks: number): (string | null)[][] {
+  const start = addDays(today, -today.getDay() - (weeks - 1) * 7);
+  const todayKey = isoDate(today);
+  return Array.from({ length: weeks }, (_, w) =>
+    Array.from({ length: 7 }, (_, d) => {
+      const key = isoDate(addDays(start, w * 7 + d));
+      return key > todayKey ? null : key;
+    }));
+}
+
+/** The text that makes a habit note show its whole history. */
+export const HISTORY_BLOCK = "```habit-history\n```";

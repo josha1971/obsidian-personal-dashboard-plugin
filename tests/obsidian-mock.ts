@@ -100,6 +100,8 @@ export class Plugin {
   addCommand(c: { id: string }) { this.commands.push(c.id); }
   addRibbonIcon() {} addSettingTab() {} registerEvent() {}
   registerView(t: string, f: (leaf: any) => any) { this.views[t] = f; }
+  blockProcessors: Record<string, (src: string, el: HTMLElement, ctx: any) => void> = {};
+  registerMarkdownCodeBlockProcessor(lang: string, f: (src: string, el: HTMLElement, ctx: any) => void) { this.blockProcessors[lang] = f; }
   async loadData() { return this.store; }
   async saveData(d: any) { this.store = JSON.parse(JSON.stringify(d)); }
 }
@@ -133,3 +135,5 @@ export class Menu {
   showAtMouseEvent(_e: MouseEvent) { Menu.last = this; return this; }
   get entries() { return this.items.filter((i): i is MenuItem => i !== "separator"); }
 }
+
+export class MarkdownRenderChild { constructor(public containerEl: HTMLElement) {} onload() {} onunload() {} }

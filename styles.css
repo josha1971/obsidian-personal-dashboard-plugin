@@ -470,3 +470,24 @@
   .pd-habit-cell { max-width: none; }
   .pd-habit-foot .pd-input { font-size: 16px; }
 }
+
+/* Habit tracker: names get room, and the whole-year history inside a habit note */
+.pd-habit-grid { row-gap: 8px; column-gap: 14px; grid-template-columns: minmax(110px, 190px) minmax(0, 1fr); }
+.pd-view button.pd-habit-link { background: transparent !important; border: none !important; box-shadow: none !important; padding: 4px 6px 4px 0 !important; height: auto; }
+.pd-habit-name { padding: 2px 0; }
+.pd-habit-cell { max-width: 30px; }
+.pd-history { margin: 8px 0 14px; }
+.pd-history-stats { display: flex; flex-wrap: wrap; gap: 24px; margin-bottom: 12px; }
+.pd-history-num { font-size: 1.6em; font-weight: var(--font-semibold); line-height: 1.1; }
+.pd-history-scroll { overflow-x: auto; padding-bottom: 6px; }
+.pd-history-months, .pd-history-grid { display: grid; grid-template-columns: repeat(var(--pd-weeks, 53), 14px); gap: 3px; width: max-content; }
+.pd-history-month { font-size: 10px; color: var(--text-muted); white-space: nowrap; height: 14px; overflow: visible; }
+.pd-history-col { display: grid; grid-template-rows: repeat(7, 14px); gap: 3px; }
+.pd-history-cell { width: 14px; height: 14px; min-height: 0; padding: 0; border-radius: 3px; border: 1px solid var(--background-modifier-border); background: var(--background-modifier-hover); box-shadow: none; cursor: pointer; }
+.pd-history-cell.is-on { border-color: transparent; }
+.pd-history-cell.is-today { outline: 2px solid var(--text-muted); outline-offset: 1px; }
+.pd-history-cell.is-future { visibility: hidden; }
+.pd-history-hint { font-size: var(--font-ui-smaller); margin-top: 6px; }
+@media (max-width: 700px) {
+  .pd-habit-grid { grid-template-columns: minmax(80px, 120px) minmax(0, 1fr); column-gap: 10px; }
+}

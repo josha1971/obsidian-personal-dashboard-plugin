@@ -1610,12 +1610,12 @@ describe("plugin smoke test", () => {
     expect(names).toEqual(["Walk", "Read"]);
     // today is the last box; clicking checks it off and saves it in the note
     const first = v.contentEl.querySelectorAll(".pd-habit-days")[1].querySelectorAll(".pd-habit-cell");
-    expect(first.length).toBe(28);
-    (first[27] as HTMLElement).click();
+    expect(first.length).toBe(10);
+    (first[9] as HTMLElement).click();
     await new Promise((r) => setTimeout(r, 20));
-    expect((first[27] as HTMLElement).classList.contains("is-on")).toBe(true);
+    expect((first[9] as HTMLElement).classList.contains("is-on")).toBe(true);
     expect((walk.fm!["checked"] as string[])).toEqual([isoDate(new Date())]);
-    (first[27] as HTMLElement).click();
+    (first[9] as HTMLElement).click();
     await new Promise((r) => setTimeout(r, 20));
     expect(walk.fm!["checked"]).toEqual([]);
     // order: Read before Walk after moving it up
@@ -1627,6 +1627,33 @@ describe("plugin smoke test", () => {
     v = await render(ctx.plugin, ctx.app, "personal-dashboard-home");
     expect([...v.contentEl.querySelectorAll(".pd-habit-link")].map((b) => b.textContent)).toEqual(["Walk"]);
     void card;
+  });
+
+  it("a habit note shows its whole history, and the command adds it to older habit notes", async () => {
+    await ctx.plugin.addHabit("Stretch");
+    const note = ctx.files.get("Habits/Stretch.md")!;
+    expect(note.content).toContain("```habit-history");
+    note.fm!["checked"] = [isoDate(new Date()), isoDate(addDays(new Date(), -1)), isoDate(addDays(new Date(), -40))];
+    ctx.plugin.invalidate();
+    const el = document.createElement("div");
+    let child: any = null;
+    (ctx.plugin as any).blockProcessors["habit-history"]("", el, { sourcePath: "Habits/Stretch.md", addChild: (c: any) => { child = c; } });
+    child.onload();
+    const nums = [...el.querySelectorAll(".pd-history-num")].map((n) => n.textContent);
+    expect([nums[0], nums[2], nums[3]]).toEqual(["3", "2", "2"]); // the "this year" count depends on the date
+    expect(el.querySelectorAll(".pd-history-cell.is-on").length).toBe(3);
+    (el.querySelector(".pd-history-cell.is-on") as HTMLElement).click();
+    await new Promise((r) => setTimeout(r, 20));
+    expect((note.fm!["checked"] as string[]).length).toBe(2);
+    child.onunload();
+    // an older habit note without the block gets it once
+    const { addHistoryTo } = await import("../src/views/habitHistory");
+    const old = ctx.files.get("Habits/Walk.md")!;
+    old.content = "---\nactive: true\n---\nOld notes";
+    expect(await addHistoryTo(ctx.plugin, old.file as any)).toBe(true);
+    expect(old.content).toContain("```habit-history");
+    expect(old.content).toContain("Old notes");
+    expect(await addHistoryTo(ctx.plugin, old.file as any)).toBe(false);
   });
 
 });

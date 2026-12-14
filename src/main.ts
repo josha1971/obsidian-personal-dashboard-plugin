@@ -12,6 +12,7 @@ import { LibraryView, LibraryState } from "./views/libraryView";
 import { OverviewView } from "./views/overviewView";
 import { TasksView } from "./views/tasksView";
 import { QueueView } from "./views/queueView";
+import { addHistoryTo, renderHabitHistory } from "./views/habitHistory";
 import { createCollectionView } from "./views/collectionView";
 import { COLLECTIONS } from "./collections";
 import { QueueItemModal } from "./queueModal";
@@ -61,6 +62,20 @@ export default class DashboardPlugin extends Plugin {
     this.registerView(VIEW_CHOOSE, (leaf) => new ChooseView(leaf, this));
     this.registerView(VIEW_LIBRARY, (leaf) => new LibraryView(leaf, this));
     this.registerView(VIEW_OVERVIEW, (leaf) => new OverviewView(leaf, this));
+
+    // The full year of a habit, shown inside the habit's own note
+    this.registerMarkdownCodeBlockProcessor("habit-history", (_src, el, ctx) => renderHabitHistory(this, el, ctx.sourcePath, ctx));
+    this.addCommand({
+      id: "add-habit-history",
+      name: "Add the history heat map to this habit note",
+      checkCallback: (checking) => {
+        const f = this.app.workspace.getActiveFile();
+        const folder = normalizePath(this.settings.habitsFolder.trim() || "Habits");
+        if (!f || f.extension !== "md" || !f.path.startsWith(`${folder}/`)) return false;
+        if (!checking) void addHistoryTo(this, f).then((added) => new Notice(added ? "History added to this note." : "This note already shows its history."));
+        return true;
+      },
+    });
 
     this.addRibbonIcon("layout-dashboard", "Open Home dashboard", () => void this.activateView("home"));
     this.addRibbonIcon("zap", "Quick capture", () => this.openCaptureModal());
